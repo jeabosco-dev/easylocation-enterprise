@@ -28,17 +28,21 @@ Future<UserModel> _parseUserModelData(_UserParsingData input) async {
 
 class UserService {
   final FirebaseFirestore _db = FirebaseFirestore.instance;
-  final String _collection = FirestoreCollections.utilisateurs; 
+  final String _collection = FirestoreCollections.utilisateurs;
 
   /// Méthode utilitaire pour gérer les erreurs transitoires (Retry avec Backoff)
-  Future<T> _retryWithBackoff<T>(Future<T> Function() operation, {int retries = 3}) async {
+  Future<T> _retryWithBackoff<T>(
+    Future<T> Function() operation, {
+    int retries = 3,
+  }) async {
     int attempt = 0;
     while (true) {
       try {
         return await operation();
       } catch (e) {
         attempt++;
-        if (attempt >= retries || (e is FirebaseException && e.code != 'unavailable')) {
+        if (attempt >= retries ||
+            (e is FirebaseException && e.code != 'unavailable')) {
           rethrow;
         }
         await Future.delayed(Duration(seconds: (attempt * 2))); // 2s, 4s, 6s
@@ -51,15 +55,19 @@ class UserService {
     if (uid.isEmpty) return null;
 
     try {
-      final doc = await _retryWithBackoff(() => 
-        _db.collection(_collection).doc(uid).get().timeout(const Duration(seconds: 15))
+      final doc = await _retryWithBackoff(
+        () => _db
+            .collection(_collection)
+            .doc(uid)
+            .get()
+            .timeout(const Duration(seconds: 15)),
       );
 
       if (!doc.exists || doc.data() == null) return null;
 
       return await compute(
-        _parseUserModelData, 
-        _UserParsingData(doc.data()!, doc.id)
+        _parseUserModelData,
+        _UserParsingData(doc.data()!, doc.id),
       );
     } catch (e, stackTrace) {
       debugPrint("🚨 Erreur UserService.getUser: $e");
@@ -71,7 +79,7 @@ class UserService {
   /// 2. MISE À JOUR DU PROFIL
   Future<void> updateProfile(String uid, Map<String, dynamic> updates) async {
     if (uid.isEmpty) return;
-    
+
     try {
       await _retryWithBackoff(() async {
         final userDoc = await _db.collection(_collection).doc(uid).get();
@@ -80,7 +88,7 @@ class UserService {
         final data = userDoc.data()!;
         final String? oldPhone = data['telephone'];
         final String? newPhone = updates['telephone'];
-        final String currentSecurityRole = data['role'] ?? 'locataire'; 
+        final String currentSecurityRole = data['role'] ?? 'locataire';
 
         final WriteBatch batch = _db.batch();
 
@@ -112,13 +120,17 @@ class UserService {
 
     try {
       return await _retryWithBackoff(() async {
-        final indexDoc = await _db.collection('phone_index').doc(phoneNumber).get();
-        
+        final indexDoc = await _db
+            .collection('phone_index')
+            .doc(phoneNumber)
+            .get()
+            .timeout(const Duration(seconds: 15));
+
         if (indexDoc.exists) {
           final String? uid = indexDoc.data()?['uid'];
-          if (uid != null) return await getUser(uid); 
+          if (uid != null) return await getUser(uid);
         }
-        
+
         debugPrint("DEBUG: Numéro non trouvé dans l'index : $phoneNumber");
         return null;
       });
@@ -130,7 +142,11 @@ class UserService {
   }
 
   /// 4. SYNCHRONISATION MULTI-RÔLE
-  Future<void> syncUser(UserModel user, String newRole, [Map<String, dynamic>? rawData]) async {
+  Future<void> syncUser(
+    UserModel user,
+    String newRole, [
+    Map<String, dynamic>? rawData,
+  ]) async {
     if (user.uid.isEmpty) return;
 
     try {
@@ -140,7 +156,7 @@ class UserService {
         final String roleLower = newRole.toLowerCase();
 
         final doc = await userRef.get();
-        
+
         // Extraction sécurisée du parrainage s'il est présent dans rawData
         final referral = rawData?['referral'];
         final String? finalReferrerId = rawData?['referrerId'];
@@ -150,13 +166,16 @@ class UserService {
           final String currentSecurityRole = existingData['role'] ?? roleLower;
 
           // Nettoyage de rawData pour éviter d'écraser referral et referrerId par mégarde
-          final Map<String, dynamic> safeRawData = Map<String, dynamic>.from(rawData ?? {});
+          final Map<String, dynamic> safeRawData =
+              Map<String, dynamic>.from(rawData ?? {});
           safeRawData.remove('referral');
-          safeRawData.remove('referrerId'); // 🛡️ PROTECTION CRITIQUE : Évite d'effacer le parrain existant lors d'un ajout de rôle
+          safeRawData.remove(
+            'referrerId',
+          ); // 🛡️ PROTECTION CRITIQUE : Évite d'effacer le parrain existant lors d'un ajout de rôle
 
           final Map<String, dynamic> updatePayload = {
             'roles': FieldValue.arrayUnion([roleLower]),
-            'activeRole': roleLower, 
+            'activeRole': roleLower,
             'updatedAt': FieldValue.serverTimestamp(),
             ...safeRawData,
             // 🔐 Sécurité : force la valeur à false si le champ est absent
@@ -169,28 +188,35 @@ class UserService {
           }
 
           // Intégration du referrerId si fourni et absent de l'existant
-          if (finalReferrerId != null && finalReferrerId.isNotEmpty && (existingData['referrerId'] == null || (existingData['referrerId'] as String).isEmpty)) {
+          if (finalReferrerId != null &&
+              finalReferrerId.isNotEmpty &&
+              (existingData['referrerId'] == null ||
+                  (existingData['referrerId'] as String).isEmpty)) {
             updatePayload['referrerId'] = finalReferrerId;
           }
 
           batch.update(userRef, updatePayload);
 
           if (user.telephone.isNotEmpty) {
-            batch.set(_db.collection('phone_index').doc(user.telephone), {
-              'uid': user.uid,
-              'role': currentSecurityRole,
-              'updatedAt': FieldValue.serverTimestamp(),
-            }, SetOptions(merge: true));
+            batch.set(
+              _db.collection('phone_index').doc(user.telephone),
+              {
+                'uid': user.uid,
+                'role': currentSecurityRole,
+                'updatedAt': FieldValue.serverTimestamp(),
+              },
+              SetOptions(merge: true),
+            );
           }
         } else {
           final data = user.toMap();
-          data['roles'] = [roleLower]; 
+          data['roles'] = [roleLower];
           data['activeRole'] = roleLower;
           data['role'] = roleLower;
-          
+
           // 🔐 Nouvel utilisateur : actif par défaut
           data['isBlocked'] = false;
-          
+
           // 🎁 Intégration garantie et propre du parrainage pour un nouveau compte
           if (referral != null) {
             data['referral'] = referral;
@@ -198,7 +224,7 @@ class UserService {
           if (finalReferrerId != null && finalReferrerId.isNotEmpty) {
             data['referrerId'] = finalReferrerId;
           }
-          
+
           data['createdAt'] = FieldValue.serverTimestamp();
           data['updatedAt'] = FieldValue.serverTimestamp();
 
@@ -241,11 +267,11 @@ class UserService {
     try {
       String? token = await FirebaseMessaging.instance.getToken();
       if (token != null) {
-        await _retryWithBackoff(() => 
-          _db.collection(_collection).doc(uid).update({
+        await _retryWithBackoff(
+          () => _db.collection(_collection).doc(uid).update({
             'fcmToken': token,
             'lastTokenUpdate': FieldValue.serverTimestamp(),
-          })
+          }),
         );
       }
     } catch (e, stackTrace) {

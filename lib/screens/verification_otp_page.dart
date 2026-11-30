@@ -68,12 +68,10 @@ class VerificationOtpPage extends StatefulWidget {
   });
 
   @override
-  State<VerificationOtpPage> createState() =>
-      _VerificationOtpPageState();
+  State<VerificationOtpPage> createState() => _VerificationOtpPageState();
 }
 
-class _VerificationOtpPageState
-    extends State<VerificationOtpPage> {
+class _VerificationOtpPageState extends State<VerificationOtpPage> {
   final _otpCtrl = TextEditingController();
   final AuthService _authService = AuthService();
   final UserService _userService = UserService();
@@ -120,8 +118,8 @@ class _VerificationOtpPageState
       debugPrint("========== SIGN IN ==========");
       debugPrint("Avant signInWithCredential");
 
-      final authResult = await FirebaseAuth.instance
-          .signInWithCredential(credential);
+      final authResult =
+          await FirebaseAuth.instance.signInWithCredential(credential);
 
       debugPrint("signInWithCredential OK");
       debugPrint("uid = ${authResult.user?.uid}");
@@ -146,30 +144,34 @@ class _VerificationOtpPageState
           try {
             final pendingRef = await ReferralService.getPendingReferral();
             if (pendingRef != null && pendingRef.id.isNotEmpty) {
-              finalReferrerId = pendingRef.id;
-              
+              final String resolvedRefId = pendingRef.id;
+              finalReferrerId = resolvedRefId;
+
               // 🎯 Distinction automatique B2B vs C2C
-              final String referralType = finalReferrerId.startsWith('PART-') ? 'partner' : 'user';
+              final String referralType =
+                  resolvedRefId.startsWith('PART-') ? 'partner' : 'user';
 
               finalReferralMap = {
                 'type': referralType,
-                'id': finalReferrerId,
+                'id': resolvedRefId,
                 'source': 'qr',
                 'createdAt': FieldValue.serverTimestamp(),
               };
-              debugPrint("🎯 [OTP Fallback] Parrain récupéré ($referralType) : $finalReferrerId");
+              debugPrint(
+                "🎯 [OTP Fallback] Parrain récupéré ($referralType) : $resolvedRefId",
+              );
             }
           } catch (_) {}
         } else {
+          final String resolvedRefId = finalReferrerId;
           // S'assurer que le type est cohérent et ajusté dynamiquement s'il vient des arguments
-          if (finalReferrerId.isNotEmpty) {
-            final String referralType = finalReferrerId.startsWith('PART-') ? 'partner' : 'user';
-            finalReferralMap ??= {};
-            finalReferralMap['type'] = referralType;
-            finalReferralMap['id'] = finalReferrerId;
-            finalReferralMap['source'] ??= 'qr';
-            finalReferralMap['createdAt'] ??= FieldValue.serverTimestamp();
-          }
+          final String referralType =
+              resolvedRefId.startsWith('PART-') ? 'partner' : 'user';
+          finalReferralMap ??= {};
+          finalReferralMap['type'] = referralType;
+          finalReferralMap['id'] = resolvedRefId;
+          finalReferralMap['source'] ??= 'qr';
+          finalReferralMap['createdAt'] ??= FieldValue.serverTimestamp();
         }
 
         final Map<String, dynamic> rawData = {
@@ -184,12 +186,12 @@ class _VerificationOtpPageState
           'commune': widget.commune ?? '',
           'telephone': widget.telephone ?? '',
           'referrerId': finalReferrerId, // 👈 Variable sécurisée
-          'referral': finalReferralMap, // 👈 Map structurée avec type dynamique (partner/user)
+          'referral':
+              finalReferralMap, // 👈 Map structurée avec type dynamique (partner/user)
           'adresse_complete': widget.adresseComplete,
         };
 
-        final existingProfile =
-            await _userService.getUserByPhoneNumber(
+        final existingProfile = await _userService.getUserByPhoneNumber(
           widget.telephone!,
         );
 
@@ -238,7 +240,9 @@ class _VerificationOtpPageState
 
         // 🧹 NETTOYAGE FINAL : On efface le parrainage local SEULEMENT MAINTENANT que c'est enregistré dans Firestore
         await ReferralService.clearPendingReferral();
-        debugPrint("🧹 Parrainage en attente nettoyé avec succès après synchronisation réussie.");
+        debugPrint(
+          "🧹 Parrainage en attente nettoyé avec succès après synchronisation réussie.",
+        );
       } else {
         finalUser = widget.userData!.copyWith(
           activeRole: widget.userData!.activeRole.isEmpty
@@ -362,13 +366,11 @@ class _VerificationOtpPageState
 
     switch (e.code) {
       case 'invalid-verification-code':
-        message =
-            "Le code saisi est incorrect. Vérifiez-le et réessayez.";
+        message = "Le code saisi est incorrect. Vérifiez-le et réessayez.";
         break;
 
       case 'session-expired':
-        message =
-            "Le code a expiré. Veuillez demander un nouveau code.";
+        message = "Le code a expiré. Veuillez demander un nouveau code.";
         break;
 
       case 'too-many-requests':
@@ -575,9 +577,7 @@ class _VerificationOtpPageState
                 ),
                 suffixIcon: IconButton(
                   icon: Icon(
-                    _isOtpVisible
-                        ? Icons.visibility
-                        : Icons.visibility_off,
+                    _isOtpVisible ? Icons.visibility : Icons.visibility_off,
                     color: Colors.grey,
                   ),
                   onPressed: () {
@@ -605,9 +605,7 @@ class _VerificationOtpPageState
               width: double.infinity,
               height: 55,
               child: ElevatedButton(
-                onPressed: _isLoading
-                    ? null
-                    : () => _handleVerification(),
+                onPressed: _isLoading ? null : () => _handleVerification(),
                 child: _isLoading
                     ? const CircularProgressIndicator(
                         color: Colors.white,

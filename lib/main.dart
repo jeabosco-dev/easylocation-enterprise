@@ -116,20 +116,17 @@ Future<void> main() async {
             try {
               const String host = 'localhost';
 
-              FirebaseFirestore.instance
-                  .useFirestoreEmulator(
+              FirebaseFirestore.instance.useFirestoreEmulator(
                 host,
                 8080,
               );
 
-              await FirebaseAuth.instance
-                  .useAuthEmulator(
+              await FirebaseAuth.instance.useAuthEmulator(
                 host,
                 9099,
               );
 
-              await FirebaseStorage.instance
-                  .useStorageEmulator(
+              await FirebaseStorage.instance.useStorageEmulator(
                 host,
                 9199,
               );
@@ -148,14 +145,12 @@ Future<void> main() async {
             await NotificationService.initialize();
           }
 
-          FirebaseFirestore.instance.settings =
-              const Settings(
+          FirebaseFirestore.instance.settings = const Settings(
             persistenceEnabled: true,
             cacheSizeBytes: Settings.CACHE_SIZE_UNLIMITED,
           );
 
-          final ConfigService configService =
-              ConfigService();
+          final ConfigService configService = ConfigService();
 
           await configService.init();
 
@@ -164,9 +159,8 @@ Future<void> main() async {
               androidProvider: kDebugMode
                   ? AndroidProvider.debug
                   : AndroidProvider.playIntegrity,
-              appleProvider: kDebugMode
-                  ? AppleProvider.debug
-                  : AppleProvider.appAttest,
+              appleProvider:
+                  kDebugMode ? AppleProvider.debug : AppleProvider.appAttest,
             );
           }
 
@@ -178,28 +172,22 @@ Future<void> main() async {
             MultiProvider(
               providers: [
                 ChangeNotifierProvider(
-                  create: (context) =>
-                      UserProfileProvider(),
+                  create: (context) => UserProfileProvider(),
                 ),
                 ChangeNotifierProvider(
-                  create: (context) =>
-                      WalletProvider(),
+                  create: (context) => WalletProvider(),
                 ),
                 ChangeNotifierProvider(
-                  create: (context) =>
-                      BookingTimerProvider(),
+                  create: (context) => BookingTimerProvider(),
                 ),
                 ChangeNotifierProvider(
-                  create: (context) =>
-                      AdminCountsProvider(),
+                  create: (context) => AdminCountsProvider(),
                 ),
                 ChangeNotifierProvider(
-                  create: (context) =>
-                      ContractProvider(),
+                  create: (context) => ContractProvider(),
                 ),
                 ChangeNotifierProvider(
-                  create: (context) =>
-                      ServiceProvider(),
+                  create: (context) => ServiceProvider(),
                 ),
                 ChangeNotifierProvider.value(
                   value: configService,
@@ -230,8 +218,7 @@ Future<void> main() async {
 
 Future<void> _runInitialCleanup() async {
   try {
-    final PropertyService propertyService =
-        PropertyService();
+    final PropertyService propertyService = PropertyService();
 
     await propertyService.cleanExpiredReservations();
     await propertyService.cleanOldRentedProperties();
@@ -251,9 +238,14 @@ class EasyLocationApp extends StatelessWidget {
     super.key,
   });
 
+  static const String webTarget = String.fromEnvironment(
+    'WEB_TARGET',
+    defaultValue: 'admin',
+  );
+
   @override
   Widget build(BuildContext context) {
-    if (kIsWeb) {
+    if (kIsWeb && webTarget == 'admin') {
       return MaterialApp.router(
         title: 'EasyLocation',
         debugShowCheckedModeBanner: false,
@@ -277,7 +269,7 @@ class EasyLocationApp extends StatelessWidget {
     return MaterialApp(
       title: 'EasyLocation',
       debugShowCheckedModeBanner: false,
-      navigatorKey: NotificationService.navigatorKey,
+      navigatorKey: kIsWeb ? null : NotificationService.navigatorKey,
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(
           seedColor: const Color(0xFF1E5D8F),
@@ -300,6 +292,9 @@ class EasyLocationApp extends StatelessWidget {
       ],
       home: const AuthWrapper(),
       builder: (context, child) {
+        if (kIsWeb) {
+          return child ?? const SizedBox.shrink();
+        }
         return DeepLinkWrapper(
           child: child ?? const SizedBox.shrink(),
         );
@@ -324,12 +319,10 @@ class DeepLinkWrapper extends StatefulWidget {
   });
 
   @override
-  State<DeepLinkWrapper> createState() =>
-      _DeepLinkWrapperState();
+  State<DeepLinkWrapper> createState() => _DeepLinkWrapperState();
 }
 
-class _DeepLinkWrapperState
-    extends State<DeepLinkWrapper> {
+class _DeepLinkWrapperState extends State<DeepLinkWrapper> {
   late AppLinks _appLinks;
 
   StreamSubscription<Uri>? _linkSubscription;
@@ -357,8 +350,7 @@ class _DeepLinkWrapperState
       // --------------------------------------------------------
       // Lien reçu lorsque l'application était complètement fermée
       // --------------------------------------------------------
-      final Uri? initialUri =
-          await _appLinks.getInitialLink();
+      final Uri? initialUri = await _appLinks.getInitialLink();
 
       if (initialUri != null) {
         debugPrint(
@@ -371,8 +363,7 @@ class _DeepLinkWrapperState
       // --------------------------------------------------------
       // Liens reçus lorsque l'application est déjà ouverte
       // --------------------------------------------------------
-      _linkSubscription =
-          _appLinks.uriLinkStream.listen(
+      _linkSubscription = _appLinks.uriLinkStream.listen(
         (Uri uri) async {
           debugPrint(
             '🔗 Nouveau lien détecté : $uri',
@@ -414,8 +405,7 @@ class _DeepLinkWrapperState
     // ----------------------------------------------------------
     // Aucun utilisateur connecté
     // ----------------------------------------------------------
-    final User? currentUser =
-        FirebaseAuth.instance.currentUser;
+    final User? currentUser = FirebaseAuth.instance.currentUser;
 
     if (currentUser == null) {
       debugPrint(
@@ -442,8 +432,7 @@ class _DeepLinkWrapperState
       if (!mounted) return;
 
       final bool profileLoaded =
-          profileProvider.userData != null &&
-          !profileProvider.isLoading;
+          profileProvider.userData != null && !profileProvider.isLoading;
 
       if (profileLoaded) {
         debugPrint(
@@ -489,8 +478,7 @@ class _DeepLinkWrapperState
     // 1. PARRAINAGE
     // ========================================================
 
-    final referral =
-        ReferralService.capturerReferral(uri);
+    final referral = ReferralService.capturerReferral(uri);
 
     if (referral != null) {
       await ReferralService.savePendingReferral(
@@ -503,9 +491,11 @@ class _DeepLinkWrapperState
         '✅ Parrainage capturé : '
         '${referral.type} (${referral.id})',
       );
-      
+
       // Si c'est un lien de parrainage pur, on s'arrête là (pas de navigation de route par défaut nécessaire)
-      if (uri.path.startsWith('/referral') || uri.queryParameters.containsKey('user') || uri.queryParameters.containsKey('partner')) {
+      if (uri.path.startsWith('/referral') ||
+          uri.queryParameters.containsKey('user') ||
+          uri.queryParameters.containsKey('partner')) {
         return;
       }
     }
@@ -514,17 +504,14 @@ class _DeepLinkWrapperState
     // 2. PAIEMENT
     // ========================================================
 
-    if (uri.scheme == 'easylocation' &&
-        uri.host == 'success') {
+    if (uri.scheme == 'easylocation' && uri.host == 'success') {
       await _waitForAppReady();
 
       if (!mounted) return;
 
       WidgetsBinding.instance.addPostFrameCallback(
         (_) {
-          NotificationService
-              .navigatorKey
-              .currentState
+          NotificationService.navigatorKey.currentState
               ?.pushNamedAndRemoveUntil(
             '/paiement-succes',
             (route) => false,
@@ -539,10 +526,8 @@ class _DeepLinkWrapperState
     // 3. LIEN PROPRIÉTÉ
     // ========================================================
 
-    final bool isPropertyLink =
-        uri.path == '/propriete' ||
-        (uri.scheme == 'easylocation' &&
-            uri.host == 'propriete');
+    final bool isPropertyLink = uri.path == '/propriete' ||
+        (uri.scheme == 'easylocation' && uri.host == 'propriete');
 
     if (!isPropertyLink) {
       debugPrint(
@@ -553,8 +538,7 @@ class _DeepLinkWrapperState
     }
 
     // Récupération de l’identifiant du bien
-    final String? propertyId =
-        uri.queryParameters['id'];
+    final String? propertyId = uri.queryParameters['id'];
 
     if (propertyId == null || propertyId.isEmpty) {
       debugPrint(
@@ -597,10 +581,7 @@ class _DeepLinkWrapperState
 
     WidgetsBinding.instance.addPostFrameCallback(
       (_) {
-        NotificationService
-            .navigatorKey
-            .currentState
-            ?.pushNamed(
+        NotificationService.navigatorKey.currentState?.pushNamed(
           '/details-maison',
           arguments: propertyId,
         );

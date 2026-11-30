@@ -55,3 +55,7 @@ key.properties
 android/app/google-services.json
 ios/Runner/GoogleService-Info.plist
 # ----------------------------------------------------
+.firebase/
+
+android/build/
+build/

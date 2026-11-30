@@ -20,6 +20,11 @@ android {
     compileSdk = 36 
     ndkVersion = flutter.ndkVersion
 
+    // Activation explicite des ressources personnalisées pour les flavors
+    buildFeatures {
+        resValues = true
+    }
+
     // Ajout des dimensions de flavors
     flavorDimensions.add("env")
 

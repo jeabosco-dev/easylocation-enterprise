@@ -20,10 +20,12 @@ class InscriptionBailleurPage extends StatefulWidget {
   const InscriptionBailleurPage({super.key});
 
   @override
-  State<InscriptionBailleurPage> createState() => _InscriptionBailleurPageState();
+  State<InscriptionBailleurPage> createState() =>
+      _InscriptionBailleurPageState();
 }
 
-class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with Validations {
+class _InscriptionBailleurPageState extends State<InscriptionBailleurPage>
+    with Validations {
   final _formKey = GlobalKey<FormState>();
   final AuthService _authService = AuthService();
   final UserService _userService = UserService();
@@ -36,45 +38,47 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
   final _prenomCtrl = TextEditingController();
   final _telCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
-  
+
   // Contrôleurs pour saisies manuelles
   final _customVilleCtrl = TextEditingController();
   final _customProvinceCtrl = TextEditingController();
 
   String? _genre;
-  String? _selectedProvince; 
-  String? _selectedVille; 
+  String? _selectedProvince;
+  String? _selectedVille;
   bool _isLoading = false;
   bool _isAccepted = false;
 
   @override
   void dispose() {
     _telFocusNode.dispose();
-    _nomCtrl.dispose(); 
-    _postnomCtrl.dispose(); 
+    _nomCtrl.dispose();
+    _postnomCtrl.dispose();
     _prenomCtrl.dispose();
-    _telCtrl.dispose(); 
+    _telCtrl.dispose();
     _emailCtrl.dispose();
     _customVilleCtrl.dispose();
     _customProvinceCtrl.dispose();
     super.dispose();
   }
 
-  Future<Map<String, dynamic>> _getNavigationArguments(String fullPhoneNumber) async {
+  Future<Map<String, dynamic>> _getNavigationArguments(
+      String fullPhoneNumber) async {
     // Normalisation des données pour éviter les doublons dans la DB
-    final String villeFinale = (_selectedVille == 'Autre') 
-        ? _customVilleCtrl.text.trim().toLowerCase() 
+    final String villeFinale = (_selectedVille == 'Autre')
+        ? _customVilleCtrl.text.trim().toLowerCase()
         : (_selectedVille?.toLowerCase() ?? 'bukavu');
-        
-    final String provinceFinale = (_selectedProvince == 'Autre') 
-        ? _customProvinceCtrl.text.trim().toLowerCase() 
+
+    final String provinceFinale = (_selectedProvince == 'Autre')
+        ? _customProvinceCtrl.text.trim().toLowerCase()
         : (_selectedProvince?.toLowerCase() ?? '');
 
     Map<String, dynamic>? referralMap;
     String? referrerId;
 
     try {
-      final ReferralData? pendingReferral = await ReferralService.getPendingReferral();
+      final ReferralData? pendingReferral =
+          await ReferralService.getPendingReferral();
       if (pendingReferral != null && pendingReferral.id.isNotEmpty) {
         referrerId = pendingReferral.id;
         referralMap = {
@@ -117,10 +121,10 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
   }
 
   Future<void> _submitAndSendOtp() async {
-    if (_isLoading) return; 
+    if (_isLoading) return;
 
     if (_formKey.currentState?.validate() != true) return;
-    
+
     if (_genre == null) {
       _showError('Veuillez sélectionner votre genre');
       return;
@@ -145,11 +149,12 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
     setState(() => _isLoading = true);
 
     try {
-      final existingUser = await _userService.getUserByPhoneNumber(fullPhoneNumber);
-      
+      final existingUser =
+          await _userService.getUserByPhoneNumber(fullPhoneNumber);
+
       if (existingUser != null) {
         if (!mounted) return;
-        
+
         if (existingUser.roles.contains('bailleur')) {
           setState(() => _isLoading = false);
           _showExistingUserDialog("Ce numéro possède déjà un compte bailleur.");
@@ -159,7 +164,7 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
         setState(() => _isLoading = false);
         final bool? confirmMerge = await _showMergeDialog();
         if (confirmMerge != true) return;
-        
+
         setState(() => _isLoading = true);
       }
 
@@ -200,7 +205,8 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: const Text("Compte déjà existant", style: TextStyle(fontWeight: FontWeight.bold)),
+        title: const Text("Compte déjà existant",
+            style: TextStyle(fontWeight: FontWeight.bold)),
         content: Text(message),
         actions: [
           TextButton(
@@ -214,7 +220,10 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
           ElevatedButton(
             onPressed: () {
               Navigator.pop(context);
-              Navigator.pushReplacement(context, MaterialPageRoute(builder: (context) => const ConnexionPage()));
+              Navigator.pushReplacement(
+                  context,
+                  MaterialPageRoute(
+                      builder: (context) => const ConnexionPage()));
             },
             child: const Text("Se connecter"),
           ),
@@ -229,12 +238,15 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
       barrierDismissible: false,
       builder: (context) => AlertDialog(
         title: const Text("Compte existant"),
-        content: const Text("Vous avez déjà un compte Locataire. Souhaitez-vous ajouter le profil Bailleur à votre identité actuelle ?"),
+        content: const Text(
+            "Vous avez déjà un compte Locataire. Souhaitez-vous ajouter le profil Bailleur à votre identité actuelle ?"),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text("Annuler")),
+          TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text("Annuler")),
           ElevatedButton(
-            onPressed: () => Navigator.pop(context, true), 
+            onPressed: () => Navigator.pop(context, true),
             child: const Text("Oui, ajouter ce rôle"),
           ),
         ],
@@ -242,7 +254,8 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
     );
   }
 
-  void _navigateToOtp(Map<String, dynamic> args, PhoneAuthCredential? cred, String vid) {
+  void _navigateToOtp(
+      Map<String, dynamic> args, PhoneAuthCredential? cred, String vid) {
     Navigator.pushReplacement(
       context,
       MaterialPageRoute(
@@ -257,13 +270,13 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
           genre: args['genre'],
           telephone: args['telephone'],
           email: args['email'],
-          referrerId: args['referrerId'], 
+          referrerId: args['referrerId'],
           referral: args['referral'], // Transmission de l'objet referral
           numeroMaison: args['numeroMaison'],
           avenue: args['avenue'],
           quartier: args['quartier'],
           commune: args['commune'],
-          adresseComplete: args['adresse_complete'], 
+          adresseComplete: args['adresse_complete'],
         ),
       ),
     );
@@ -272,8 +285,8 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
   void _handleAuthError(FirebaseAuthException e) {
     print('Code d\'erreur Firebase Auth : ${e.code}');
     print('Message d\'erreur Firebase Auth : ${e.message}');
-    
-    String msg = 'Erreur lors de l\'envoi du SMS (${e.code}).';
+
+    String msg;
     if (e.code == 'invalid-phone-number') {
       msg = 'Numéro de téléphone invalide.';
     } else if (e.code == 'too-many-requests') {
@@ -282,6 +295,8 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
       msg = 'Application non autorisée. Vérifiez la configuration Firebase.';
     } else if (e.code == 'quota-exceeded') {
       msg = 'Quota SMS dépassé pour aujourd\'hui.';
+    } else {
+      msg = 'Erreur SMS : ${e.message ?? e.code}';
     }
     _showError(msg);
   }
@@ -289,8 +304,7 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
   void _showError(String message) {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(message), backgroundColor: Colors.orange[900])
-    );
+        SnackBar(content: Text(message), backgroundColor: Colors.orange[900]));
   }
 
   @override
@@ -307,57 +321,70 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
               children: [
                 _buildSectionTitle("Informations personnelles"),
                 _buildTextField(
-                  _nomCtrl, 
-                  "Nom", 
-                  "Ex. : N’shuti", 
+                  _nomCtrl,
+                  "Nom",
+                  "Ex. : N’shuti",
                   validator: (v) => requiredField(v, 'le nom'),
                   inputFormatters: nameInputFormatters,
                 ),
                 const SizedBox(height: 12),
                 _buildTextField(
-                  _postnomCtrl, 
-                  "Postnom", 
-                  "Ex. : Bahati", 
+                  _postnomCtrl,
+                  "Postnom",
+                  "Ex. : Bahati",
                   validator: (v) => requiredField(v, 'le postnom'),
                   inputFormatters: nameInputFormatters,
                 ),
                 const SizedBox(height: 12),
                 _buildTextField(
-                  _prenomCtrl, 
-                  "Prénom (Optionnel)", 
+                  _prenomCtrl,
+                  "Prénom (Optionnel)",
                   "Ex. : Amani",
                   inputFormatters: nameInputFormatters,
                 ),
                 const SizedBox(height: 12),
                 _buildGenreField(),
                 const SizedBox(height: 12),
-
                 FutureBuilder<List<String>>(
                   future: _locService.getProvinces(),
                   builder: (context, snapshot) {
-                    if (snapshot.connectionState == ConnectionState.waiting) return const LinearProgressIndicator();
-                    
+                    if (snapshot.connectionState == ConnectionState.waiting)
+                      return const LinearProgressIndicator();
+
                     final provinces = (snapshot.data ?? []).toList();
                     if (!provinces.contains("Autre")) provinces.add("Autre");
 
                     return Column(
                       children: [
                         DropdownButtonFormField<String>(
-                          decoration: const InputDecoration(labelText: "Province", border: OutlineInputBorder()),
-                          items: provinces.map((p) => DropdownMenuItem(value: p, child: Text(p))).toList(),
+                          decoration: const InputDecoration(
+                              labelText: "Province",
+                              border: OutlineInputBorder()),
+                          items: provinces
+                              .map((p) =>
+                                  DropdownMenuItem(value: p, child: Text(p)))
+                              .toList(),
                           value: _selectedProvince,
-                          onChanged: (val) => setState(() { 
-                            _selectedProvince = val; 
-                            _selectedVille = null; 
+                          onChanged: (val) => setState(() {
+                            _selectedProvince = val;
+                            _selectedVille = null;
                           }),
-                          validator: (v) => v == null ? 'Veuillez choisir une province' : null,
+                          validator: (v) => v == null
+                              ? 'Veuillez choisir une province'
+                              : null,
                         ),
                         if (_selectedProvince == 'Autre') ...[
                           const SizedBox(height: 12),
                           TextFormField(
                             controller: _customProvinceCtrl,
-                            decoration: const InputDecoration(labelText: "Précisez votre province", border: OutlineInputBorder(), prefixIcon: Icon(Icons.map)),
-                            validator: (v) => (_selectedProvince == 'Autre' && (v == null || v.isEmpty)) ? 'Veuillez préciser la province' : null,
+                            decoration: const InputDecoration(
+                                labelText: "Précisez votre province",
+                                border: OutlineInputBorder(),
+                                prefixIcon: Icon(Icons.map)),
+                            validator: (v) => (_selectedProvince == 'Autre' &&
+                                    (v == null || v.isEmpty))
+                                ? 'Veuillez préciser la province'
+                                : null,
                           ),
                         ],
                       ],
@@ -369,19 +396,29 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
                 const SizedBox(height: 12),
                 _buildPhoneField(),
                 const SizedBox(height: 12),
-                _buildTextField(_emailCtrl, "Email (Optionnel)", "Ex. : nom@domaine.com", keyboard: TextInputType.emailAddress, validator: emailOptional),
+                _buildTextField(
+                    _emailCtrl, "Email (Optionnel)", "Ex. : nom@domaine.com",
+                    keyboard: TextInputType.emailAddress,
+                    validator: emailOptional),
                 const SizedBox(height: 32),
                 _buildConsentCheckbox(),
                 const SizedBox(height: 32),
                 SizedBox(
                   height: 56,
                   child: ElevatedButton.icon(
-                    onPressed: (_isAccepted && !_isLoading) ? _submitAndSendOtp : null,
-                    icon: _isLoading ? const SizedBox.shrink() : const Icon(Icons.check_circle_outline),
-                    label: _isLoading 
+                    onPressed:
+                        (_isAccepted && !_isLoading) ? _submitAndSendOtp : null,
+                    icon: _isLoading
+                        ? const SizedBox.shrink()
+                        : const Icon(Icons.check_circle_outline),
+                    label: _isLoading
                         ? const CircularProgressIndicator(color: Colors.white)
-                        : const Text("Vérifier et s'inscrire", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
-                    style: ElevatedButton.styleFrom(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12))),
+                        : const Text("Vérifier et s'inscrire",
+                            style: TextStyle(
+                                fontSize: 16, fontWeight: FontWeight.bold)),
+                    style: ElevatedButton.styleFrom(
+                        shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12))),
                   ),
                 ),
                 const SizedBox(height: 24),
@@ -413,45 +450,124 @@ class _InscriptionBailleurPageState extends State<InscriptionBailleurPage> with 
               labelText: "Précisez votre ville",
               hintText: "Ex: Goma, Uvira, Kindu...",
               prefixIcon: const Icon(Icons.location_city, color: Colors.blue),
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
-              filled: true, fillColor: Colors.grey[50],
+              border:
+                  OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              filled: true,
+              fillColor: Colors.grey[50],
             ),
-            validator: (v) => (_selectedVille == 'Autre' && (v == null || v.isEmpty)) 
-                ? 'Veuillez préciser le nom de votre ville' 
-                : null,
+            validator: (v) =>
+                (_selectedVille == 'Autre' && (v == null || v.isEmpty))
+                    ? 'Veuillez préciser le nom de votre ville'
+                    : null,
           ),
         ],
       ],
     );
   }
 
-  Widget _buildSectionTitle(String title) => Padding(padding: const EdgeInsets.only(bottom: 16), child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.blueGrey)));
-  
-  Widget _buildTextField(
-    TextEditingController ctrl, 
-    String label, 
-    String hint, {
-      TextInputType keyboard = TextInputType.text, 
-      String? Function(String?)? validator, 
-      IconData? icon,
-      List<TextInputFormatter>? inputFormatters,
-  }) => TextFormField(
-    controller: ctrl, 
-    decoration: InputDecoration(
-      labelText: label, 
-      hintText: hint, 
-      prefixIcon: icon != null ? Icon(icon, color: Colors.blue) : null, 
-      border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), 
-      filled: true, 
-      fillColor: Colors.grey[50]
-    ), 
-    keyboardType: keyboard, 
-    validator: validator,
-    inputFormatters: inputFormatters,
-  );
+  Widget _buildSectionTitle(String title) => Padding(
+      padding: const EdgeInsets.only(bottom: 16),
+      child: Text(title,
+          style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.bold,
+              color: Colors.blueGrey)));
 
-  Widget _buildPhoneField() => TextFormField(controller: _telCtrl, focusNode: _telFocusNode, decoration: InputDecoration(labelText: 'Téléphone', prefixText: '+243 ', prefixStyle: const TextStyle(fontWeight: FontWeight.bold, color: Colors.black), border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), helperText: '9 chiffres (ex: 991234567)'), keyboardType: TextInputType.phone, validator: validatePhoneNumber, inputFormatters: [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(9)]);
-  Widget _buildGenreField() => DropdownButtonFormField<String>(decoration: InputDecoration(labelText: 'Genre', border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)), filled: true, fillColor: Colors.grey[50]), value: _genre, items: const [DropdownMenuItem(value: 'Homme', child: Text('Homme')), DropdownMenuItem(value: 'Femme', child: Text('Femme'))], onChanged: (value) => setState(() => _genre = value), validator: (value) => value == null ? 'Sélectionnez votre genre' : null);
-  Widget _buildConsentCheckbox() => Container(padding: const EdgeInsets.all(12), decoration: BoxDecoration(color: Colors.blue.withOpacity(0.05), borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.blue.withOpacity(0.1))), child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [SizedBox(height: 24, width: 24, child: Checkbox(value: _isAccepted, onChanged: (v) => setState(() => _isAccepted = v ?? false))), const SizedBox(width: 12), Expanded(child: RichText(text: TextSpan(text: 'J\'accepte les ', style: const TextStyle(color: Colors.black, fontSize: 13, height: 1.5), children: [_linkText('Conditions Générales d\'Utilisation', 'assets/legal/cgu.md'), const TextSpan(text: ', la '), _linkText('Politique de Confidentialité', 'assets/legal/politique_confidentialite.md'), const TextSpan(text: ' et la '), _linkText('Politique de Paiement', 'assets/legal/politique_paiement.md')])))]));
-  TextSpan _linkText(String label, String path) => TextSpan(text: label, style: const TextStyle(color: Colors.blue, fontWeight: FontWeight.bold, decoration: TextDecoration.underline), recognizer: TapGestureRecognizer()..onTap = () => Navigator.push(context, MaterialPageRoute(builder: (context) => MentionsLegalesPage(documentPath: path, pageTitle: label))));
+  Widget _buildTextField(
+    TextEditingController ctrl,
+    String label,
+    String hint, {
+    TextInputType keyboard = TextInputType.text,
+    String? Function(String?)? validator,
+    IconData? icon,
+    List<TextInputFormatter>? inputFormatters,
+  }) =>
+      TextFormField(
+        controller: ctrl,
+        decoration: InputDecoration(
+            labelText: label,
+            hintText: hint,
+            prefixIcon: icon != null ? Icon(icon, color: Colors.blue) : null,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+            filled: true,
+            fillColor: Colors.grey[50]),
+        keyboardType: keyboard,
+        validator: validator,
+        inputFormatters: inputFormatters,
+      );
+
+  Widget _buildPhoneField() =>
+      TextFormField(
+          controller: _telCtrl,
+          focusNode: _telFocusNode,
+          decoration: InputDecoration(
+              labelText: 'Téléphone',
+              prefixText: '+243 ',
+              prefixStyle: const TextStyle(
+                  fontWeight: FontWeight.bold, color: Colors.black),
+              border:
+                  OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+              helperText: '9 chiffres (ex: 991234567)'),
+          keyboardType: TextInputType.phone,
+          validator: validatePhoneNumber,
+          inputFormatters: [
+            FilteringTextInputFormatter.digitsOnly,
+            LengthLimitingTextInputFormatter(9)
+          ]);
+  Widget _buildGenreField() => DropdownButtonFormField<String>(
+      decoration: InputDecoration(
+          labelText: 'Genre',
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+          filled: true,
+          fillColor: Colors.grey[50]),
+      value: _genre,
+      items: const [
+        DropdownMenuItem(value: 'Homme', child: Text('Homme')),
+        DropdownMenuItem(value: 'Femme', child: Text('Femme'))
+      ],
+      onChanged: (value) => setState(() => _genre = value),
+      validator: (value) => value == null ? 'Sélectionnez votre genre' : null);
+  Widget _buildConsentCheckbox() => Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+          color: Colors.blue.withOpacity(0.05),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: Colors.blue.withOpacity(0.1))),
+      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        SizedBox(
+            height: 24,
+            width: 24,
+            child: Checkbox(
+                value: _isAccepted,
+                onChanged: (v) => setState(() => _isAccepted = v ?? false))),
+        const SizedBox(width: 12),
+        Expanded(
+            child: RichText(
+                text: TextSpan(
+                    text: 'J\'accepte les ',
+                    style: const TextStyle(
+                        color: Colors.black, fontSize: 13, height: 1.5),
+                    children: [
+              _linkText(
+                  'Conditions Générales d\'Utilisation', 'assets/legal/cgu.md'),
+              const TextSpan(text: ', la '),
+              _linkText('Politique de Confidentialité',
+                  'assets/legal/politique_confidentialite.md'),
+              const TextSpan(text: ' et la '),
+              _linkText(
+                  'Politique de Paiement', 'assets/legal/politique_paiement.md')
+            ])))
+      ]));
+  TextSpan _linkText(String label, String path) => TextSpan(
+      text: label,
+      style: const TextStyle(
+          color: Colors.blue,
+          fontWeight: FontWeight.bold,
+          decoration: TextDecoration.underline),
+      recognizer: TapGestureRecognizer()
+        ..onTap = () => Navigator.push(
+            context,
+            MaterialPageRoute(
+                builder: (context) => MentionsLegalesPage(
+                    documentPath: path, pageTitle: label))));
 }

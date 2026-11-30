@@ -88,6 +88,121 @@ class AppRoutes {
     ],
   );
 
+  static final GoRouter userWebRouter = GoRouter(
+    initialLocation: '/',
+    observers: [
+      SentryNavigatorObserver(),
+      FirebaseAnalyticsObserver(
+        analytics: FirebaseAnalytics.instance,
+      ),
+    ],
+    errorBuilder: (context, state) => const AuthWrapper(),
+    routes: [
+      GoRoute(
+        path: '/',
+        builder: (context, state) => const AuthWrapper(),
+      ),
+      GoRoute(
+        path: '/onboarding',
+        builder: (context, state) => const OnboardingPage(),
+      ),
+      GoRoute(
+        path: '/accueil',
+        builder: (context, state) => const AccueilPage(),
+      ),
+      GoRoute(
+        path: '/connexion',
+        builder: (context, state) => const ConnexionPage(),
+      ),
+      GoRoute(
+        path: '/selection-role',
+        builder: (context, state) => const SelectionRolePage(),
+      ),
+      GoRoute(
+        path: '/inscription-locataire',
+        builder: (context, state) => const InscriptionLocatairePage(),
+      ),
+      GoRoute(
+        path: '/inscription-bailleur',
+        builder: (context, state) => const InscriptionBailleurPage(),
+      ),
+      GoRoute(
+        path: '/profil-locataire',
+        builder: (context, state) => const ProfilLocatairePage(),
+      ),
+      GoRoute(
+        path: '/profil-bailleur',
+        builder: (context, state) => const ProfilBailleurPage(),
+      ),
+      GoRoute(
+        path: '/maisons-publiees',
+        builder: (context, state) => const MaisonsPublieesPage(),
+      ),
+      GoRoute(
+        path: '/formulaire-publication',
+        builder: (context, state) => const FormulaireDeMiseEnPublicationPage(),
+      ),
+      GoRoute(
+        path: '/historique-locataire',
+        builder: (context, state) => const HistoriqueLocatairePage(),
+      ),
+      GoRoute(
+        path: '/ma-location',
+        builder: (context, state) => const MaLocationPage(),
+      ),
+      GoRoute(
+        path: '/paiement-succes',
+        builder: (context, state) => const PaiementSuccesPage(),
+      ),
+      GoRoute(
+        path: '/mes-factures',
+        builder: (context, state) {
+          final String? contractId = state.uri.queryParameters['contractId'];
+          return MesFacturesPage(contractId: contractId);
+        },
+      ),
+      GoRoute(
+        path: '/suivi-locations-bailleur',
+        builder: (context, state) {
+          final String? contractId = state.uri.queryParameters['contractId'];
+          return SuiviLocationsBailleurPage(contractId: contractId);
+        },
+      ),
+      GoRoute(
+        path: '/validations-paiements',
+        builder: (context, state) {
+          final String? contratId = state.uri.queryParameters['contratId'];
+          return ValidationsPaiementsPage(contratId: contratId);
+        },
+      ),
+      GoRoute(
+        path: '/details-maison',
+        builder: (context, state) {
+          final String propertyId = state.uri.queryParameters['id'] ?? '';
+          return DetailsProprietePage(
+            propertiesIds: [propertyId],
+            initialIndex: 0,
+          );
+        },
+      ),
+      GoRoute(
+        path: '/propriete',
+        builder: (context, state) {
+          final String propertyId = state.uri.queryParameters['id'] ?? '';
+          return WebPublicPropertyPage(propertyId: propertyId);
+        },
+      ),
+      GoRoute(
+        path: '/referral',
+        builder: (context, state) {
+          final String? userId = state.uri.queryParameters['user'];
+          final String? partnerId = state.uri.queryParameters['partner'];
+          return WebPublicReferralPage(userId: userId, partnerId: partnerId);
+        },
+      ),
+    ],
+  );
+
   static Route<dynamic>? onGenerateRoute(RouteSettings settings) {
     if (settings.name != null && settings.name!.startsWith('/referral')) {
       return MaterialPageRoute(
@@ -110,7 +225,8 @@ class AppRoutes {
         '/inscription-locataire': (context) => const InscriptionLocatairePage(),
         '/inscription-bailleur': (context) => const InscriptionBailleurPage(),
         '/maisons-publiees': (context) => const MaisonsPublieesPage(),
-        '/formulaire-publication': (context) => const FormulaireDeMiseEnPublicationPage(),
+        '/formulaire-publication': (context) =>
+            const FormulaireDeMiseEnPublicationPage(),
         '/profil-locataire': (context) => const ProfilLocatairePage(),
         '/profil-bailleur': (context) => const ProfilBailleurPage(),
         '/historique-locataire': (context) => const HistoriqueLocatairePage(),
@@ -137,11 +253,14 @@ class AppRoutes {
         '/details-maison': (context) {
           final Object? args = ModalRoute.of(context)?.settings.arguments;
           final String propertyId = args is String ? args : '';
-          return DetailsProprietePage(propertiesIds: [propertyId], initialIndex: 0);
+          return DetailsProprietePage(
+              propertiesIds: [propertyId], initialIndex: 0);
         },
         '/verification-otp-update': (context) {
-          final Object? rawArguments = ModalRoute.of(context)?.settings.arguments;
-          final Map<dynamic, dynamic> args = rawArguments is Map ? rawArguments : <dynamic, dynamic>{};
+          final Object? rawArguments =
+              ModalRoute.of(context)?.settings.arguments;
+          final Map<dynamic, dynamic> args =
+              rawArguments is Map ? rawArguments : <dynamic, dynamic>{};
           return VerificationOtpUpdatePhonePage(
             verificationId: args['verificationId'],
             telephone: args['telephone'],
@@ -149,8 +268,10 @@ class AppRoutes {
           );
         },
         '/verification-reservation': (context) {
-          final Object? rawArguments = ModalRoute.of(context)?.settings.arguments;
-          final Map<dynamic, dynamic> args = rawArguments is Map ? rawArguments : <dynamic, dynamic>{};
+          final Object? rawArguments =
+              ModalRoute.of(context)?.settings.arguments;
+          final Map<dynamic, dynamic> args =
+              rawArguments is Map ? rawArguments : <dynamic, dynamic>{};
           return VerificationReservationPage(
             refMaison: args['refMaison'],
             clientId: args['clientId'],
