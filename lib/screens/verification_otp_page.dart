@@ -185,9 +185,8 @@ class _VerificationOtpPageState extends State<VerificationOtpPage> {
           'quartier': widget.quartier ?? '',
           'commune': widget.commune ?? '',
           'telephone': widget.telephone ?? '',
-          'referrerId': finalReferrerId, // 👈 Variable sécurisée
-          'referral':
-              finalReferralMap, // 👈 Map structurée avec type dynamique (partner/user)
+          'referrerId': finalReferrerId,
+          'referral': finalReferralMap,
           'adresse_complete': widget.adresseComplete,
         };
 
@@ -272,52 +271,47 @@ class _VerificationOtpPageState extends State<VerificationOtpPage> {
 
       await user.getIdToken(true);
 
-      if (mounted) {
-        final userProvider = Provider.of<UserProfileProvider>(
-          context,
-          listen: false,
+      if (!mounted) return;
+
+      final userProvider = Provider.of<UserProfileProvider>(
+        context,
+        listen: false,
+      );
+
+      developer.log(
+        "DEBUG OTP : Forçage du chargement Firestore "
+        "pour le UID : ${user.uid}",
+      );
+
+      debugPrint("Début loadUser");
+
+      await userProvider.loadUser(user.uid);
+
+      debugPrint("loadUser OK");
+
+      if (!mounted) return;
+
+      if (userProvider.userData != null) {
+        developer.log(
+          "DEBUG OTP : Synchronisation réussie. "
+          "Rôle actif chargé : "
+          "${userProvider.userData!.activeRole}",
         );
+      } else {
+        userProvider.setUser(finalUser);
 
         developer.log(
-          "DEBUG OTP : Forçage du chargement Firestore "
-          "pour le UID : ${user.uid}",
+          "WARN OTP : Profil Firestore indisponible "
+          "au premier appel, repli sur l'instance locale.",
         );
-
-        debugPrint("Début loadUser");
-
-        await userProvider.loadUser(user.uid);
-
-        debugPrint("loadUser OK");
-
-        if (userProvider.userData != null) {
-          developer.log(
-            "DEBUG OTP : Synchronisation réussie. "
-            "Rôle actif chargé : "
-            "${userProvider.userData!.activeRole}",
-          );
-
-          debugPrint("Navigation vers Home");
-
-          Navigator.of(context).pushNamedAndRemoveUntil(
-            '/',
-            (route) => false,
-          );
-        } else {
-          userProvider.setUser(finalUser);
-
-          developer.log(
-            "WARN OTP : Profil Firestore indisponible "
-            "au premier appel, repli sur l'instance locale.",
-          );
-
-          debugPrint("Navigation vers Home");
-
-          Navigator.of(context).pushNamedAndRemoveUntil(
-            '/',
-            (route) => false,
-          );
-        }
       }
+
+      debugPrint("Navigation vers Home");
+
+      Navigator.of(context).pushNamedAndRemoveUntil(
+        '/',
+        (route) => false,
+      );
     } on PlatformException catch (e, stack) {
       debugPrint(
         "============== PLATFORM EXCEPTION ==============",
@@ -394,6 +388,13 @@ class _VerificationOtpPageState extends State<VerificationOtpPage> {
 
       if (otp.length != 6) {
         _showError("Veuillez entrer le code à 6 chiffres.");
+        return;
+      }
+
+      if (_currentVerificationId.isEmpty) {
+        _showError(
+          "Session de vérification manquante. Veuillez renvoyer un code.",
+        );
         return;
       }
 
@@ -483,7 +484,11 @@ class _VerificationOtpPageState extends State<VerificationOtpPage> {
         phoneNumber: widget.telephone!,
         onVerificationCompleted: (cred) =>
             _handleVerification(credential: cred),
-        onVerificationFailed: (e) => _handleFirebaseError(e),
+        onVerificationFailed: (e) {
+          if (!mounted) return;
+          setState(() => _isLoading = false);
+          _handleFirebaseError(e);
+        },
         codeSent: (id, _) {
           if (!mounted) return;
 
@@ -500,7 +505,11 @@ class _VerificationOtpPageState extends State<VerificationOtpPage> {
             ),
           );
         },
-        codeAutoRetrievalTimeout: (_) {},
+        codeAutoRetrievalTimeout: (_) {
+          if (mounted) {
+            setState(() => _isLoading = false);
+          }
+        },
       );
     } catch (e) {
       if (!mounted) return;

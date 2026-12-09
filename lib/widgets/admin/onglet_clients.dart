@@ -5,6 +5,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:intl/intl.dart';
 import 'package:easylocation_mvp/constants/all_constants.dart';
 import 'package:easylocation_mvp/models/user_model.dart';
+import 'package:easylocation_mvp/widgets/admin/barre_recherche_clients.dart';
 import '../../../services/export_service.dart';
 
 class OngletClients extends StatefulWidget {
@@ -15,7 +16,7 @@ class OngletClients extends StatefulWidget {
 }
 
 class _OngletClientsState extends State<OngletClients> {
-  String _searchQuery = "";
+  String _appliedQuery = "";
 
   void _showUserDetails(BuildContext context, UserModel user) {
     showModalBottomSheet(
@@ -194,70 +195,128 @@ class _OngletClientsState extends State<OngletClients> {
           return UserModel.fromMap(doc.data() as Map<String, dynamic>, doc.id);
         }).toList();
 
-        final filteredUsers = allUsers.where((u) {
-          final query = _searchQuery.toLowerCase();
-          final identity = "${u.prenom} ${u.nom} ${u.postnom}".toLowerCase();
-          final email = (u.email ?? "").toLowerCase();
-
-          return identity.contains(query) ||
-              email.contains(query) ||
-              u.telephone.contains(query) ||
-              u.commune.toLowerCase().contains(query) ||
-              u.activeRole.toLowerCase().contains(query);
-        }).toList();
-
-        final totalBailleurs = filteredUsers
+        // Statistiques globales de l'onglet en cours (Actifs ou Archives)
+        final totalBailleurs = allUsers
             .where((u) => u.activeRole.toLowerCase() == 'bailleur')
             .length;
-        final totalLocataires = filteredUsers
+        final totalLocataires = allUsers
             .where((u) => u.activeRole.toLowerCase() == 'locataire')
             .length;
+
+        // Filtrage appliqué uniquement au clic sur "Rechercher" ou touche "Entrée"
+        final filteredUsers = _appliedQuery.isEmpty
+            ? allUsers
+            : allUsers.where((u) {
+                final identity =
+                    "${u.prenom} ${u.nom} ${u.postnom}".toLowerCase();
+                final email = (u.email ?? "").toLowerCase();
+
+                return identity.contains(_appliedQuery) ||
+                    email.contains(_appliedQuery) ||
+                    u.telephone.toLowerCase().contains(_appliedQuery) ||
+                    u.commune.toLowerCase().contains(_appliedQuery) ||
+                    u.activeRole.toLowerCase().contains(_appliedQuery);
+              }).toList();
 
         return Column(
           children: [
             const SizedBox(height: 10),
-            _buildStatsHeader(
-                filteredUsers.length, totalBailleurs, totalLocataires),
+            _buildStatsHeader(allUsers.length, totalBailleurs, totalLocataires),
             const SizedBox(height: 10),
             _buildTopBar(filteredUsers, isBlockedList),
-            const SizedBox(height: 10),
-            Expanded(
-              child: Card(
-                elevation: 2,
-                margin: const EdgeInsets.symmetric(horizontal: 10),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.vertical,
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: DataTable(
-                      columnSpacing: 15,
-                      headingRowHeight: 45,
-                      columns: const [
-                        DataColumn(
-                            label: Text('#',
-                                style: TextStyle(fontWeight: FontWeight.bold))),
-                        DataColumn(
-                            label: Text('UTILISATEUR',
-                                style: TextStyle(fontWeight: FontWeight.bold))),
-                        DataColumn(
-                            label: Text('RÔLE',
-                                style: TextStyle(fontWeight: FontWeight.bold))),
-                        DataColumn(
-                            label: Text('ACTIONS',
-                                style: TextStyle(fontWeight: FontWeight.bold))),
-                      ],
-                      rows: filteredUsers
-                          .asMap()
-                          .entries
-                          .map((entry) => _buildDataRow(
-                              entry.value, entry.key + 1, isBlockedList))
-                          .toList(),
+            if (_appliedQuery.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      '${filteredUsers.length} utilisateur(s) trouvé(s) pour "$_appliedQuery"',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: Colors.blue[900],
+                      ),
                     ),
-                  ),
+                    InkWell(
+                      onTap: () => setState(() => _appliedQuery = ""),
+                      child: const Text(
+                        "Réinitialiser",
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: Colors.blue,
+                          decoration: TextDecoration.underline,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
+            ],
+            const SizedBox(height: 10),
+            Expanded(
+              child: filteredUsers.isEmpty
+                  ? Center(
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(Icons.search_off,
+                              size: 42, color: Colors.grey[400]),
+                          const SizedBox(height: 8),
+                          Text(
+                            'Aucun résultat pour "$_appliedQuery"',
+                            style: TextStyle(
+                                color: Colors.grey[700], fontSize: 14),
+                          ),
+                          const SizedBox(height: 8),
+                          TextButton(
+                            onPressed: () => setState(() => _appliedQuery = ""),
+                            child: const Text("Réinitialiser la recherche"),
+                          ),
+                        ],
+                      ),
+                    )
+                  : Card(
+                      elevation: 2,
+                      margin: const EdgeInsets.symmetric(horizontal: 10),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(12)),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.vertical,
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: DataTable(
+                            columnSpacing: 15,
+                            headingRowHeight: 45,
+                            columns: const [
+                              DataColumn(
+                                  label: Text('#',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold))),
+                              DataColumn(
+                                  label: Text('UTILISATEUR',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold))),
+                              DataColumn(
+                                  label: Text('RÔLE',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold))),
+                              DataColumn(
+                                  label: Text('ACTIONS',
+                                      style: TextStyle(
+                                          fontWeight: FontWeight.bold))),
+                            ],
+                            rows: filteredUsers
+                                .asMap()
+                                .entries
+                                .map((entry) => _buildDataRow(
+                                    entry.value, entry.key + 1, isBlockedList))
+                                .toList(),
+                          ),
+                        ),
+                      ),
+                    ),
             ),
           ],
         );
@@ -299,17 +358,15 @@ class _OngletClientsState extends State<OngletClients> {
       child: Row(
         children: [
           Expanded(
-            child: TextField(
-              decoration: InputDecoration(
-                hintText: "Rechercher (Nom, Email, Rôle)...",
-                prefixIcon: const Icon(Icons.search),
-                filled: true,
-                fillColor: Colors.white,
-                border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none),
-              ),
-              onChanged: (val) => setState(() => _searchQuery = val),
+            child: BarreRechercheClients(
+              key: ValueKey(
+                  'recherche_clients_${isBlocked ? 'archives' : 'actifs'}'),
+              initialQuery: _appliedQuery,
+              onSearch: (query) {
+                setState(() {
+                  _appliedQuery = query;
+                });
+              },
             ),
           ),
           const SizedBox(width: 10),
@@ -354,7 +411,7 @@ class _OngletClientsState extends State<OngletClients> {
             },
             icon: const Icon(Icons.file_download),
             style: IconButton.styleFrom(backgroundColor: Colors.green[700]),
-          )
+          ),
         ],
       ),
     );

@@ -26,7 +26,7 @@ class _WebPublicReferralPageState extends State<WebPublicReferralPage> {
   String? _referrerName;
   bool _isLoadingName = true;
   bool _isSlowConnection = false;
-  
+
   // Animation des messages d'attente
   int _currentHintIndex = 0;
   Timer? _hintTimer;
@@ -109,13 +109,14 @@ class _WebPublicReferralPageState extends State<WebPublicReferralPage> {
   Future<void> _saveReferrerInfo() async {
     final codeToSave = _referralId;
     final typeToSave = _referralType;
-    
+
     if (codeToSave != null && codeToSave.isNotEmpty && typeToSave != null) {
       try {
         final prefs = await SharedPreferences.getInstance();
         await prefs.setString('pending_referral_id', codeToSave);
         await prefs.setString('pending_referral_type', typeToSave);
-        debugPrint('✅ Parrain stocké avec succès sur le web : $codeToSave (Type: $typeToSave)');
+        debugPrint(
+            '✅ Parrain stocké avec succès sur le web : $codeToSave (Type: $typeToSave)');
       } catch (e) {
         debugPrint('⚠️ Erreur lors de la sauvegarde du parrain : $e');
       }
@@ -128,7 +129,8 @@ class _WebPublicReferralPageState extends State<WebPublicReferralPage> {
     final type = _referralType ?? 'partner';
 
     if (code == null || code.isEmpty) {
-      const defaultUrl = "https://play.google.com/store/apps/details?id=com.easylocation.app";
+      const defaultUrl =
+          "https://play.google.com/store/apps/details?id=com.easylocation.app";
       debugPrint('[REFERRAL_DIAGNOSTIC] URL Play Store générée : $defaultUrl');
       return defaultUrl;
     }
@@ -153,6 +155,37 @@ class _WebPublicReferralPageState extends State<WebPublicReferralPage> {
     return url;
   }
 
+  /// Construit l'URL de la version Web en conservant les paramètres de parrainage
+  String _buildWebAppUrl() {
+    final code = _referralId;
+    final type = _referralType;
+
+    if (code == null || code.isEmpty || type == null) {
+      const defaultWebUrl = "https://app.easylocationrdc.com";
+      debugPrint('[REFERRAL_DIAGNOSTIC] URL Web générée : $defaultWebUrl');
+      return defaultWebUrl;
+    }
+
+    final url = Uri.https(
+      'app.easylocationrdc.com',
+      '/',
+      {
+        'ref_id': code,
+        'ref_type': type,
+      },
+    ).toString();
+
+    debugPrint('[REFERRAL_DIAGNOSTIC] URL Web générée : $url');
+    return url;
+  }
+
+  Future<void> _launchExternalUrl(String url) async {
+    final uri = Uri.parse(url);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
   /// Récupère, gère la civilité (correction homme/femme) et masque le nom
   Future<void> _fetchReferrerDetails() async {
     try {
@@ -168,23 +201,32 @@ class _WebPublicReferralPageState extends State<WebPublicReferralPage> {
 
         if (docSnapshot.exists && docSnapshot.data() != null) {
           final data = docSnapshot.data()!;
-          
+
           final String nom = data['nom'] ?? data['lastName'] ?? '';
           final String prenom = data['prenom'] ?? data['firstName'] ?? '';
-          final String genreRaw = (data['genre'] ?? data['civilitie'] ?? data['sex'] ?? '').toString().toLowerCase().trim();
+          final String genreRaw =
+              (data['genre'] ?? data['civilitie'] ?? data['sex'] ?? '')
+                  .toString()
+                  .toLowerCase()
+                  .trim();
 
           String civilite = '';
-          if (genreRaw == 'm' || genreRaw == 'homme' || genreRaw == 'male' || genreRaw.startsWith('h')) {
+          if (genreRaw == 'm' ||
+              genreRaw == 'homme' ||
+              genreRaw == 'male' ||
+              genreRaw.startsWith('h')) {
             civilite = 'M.';
-          } else if (genreRaw == 'f' || genreRaw == 'femme' || genreRaw == 'female') {
+          } else if (genreRaw == 'f' ||
+              genreRaw == 'femme' ||
+              genreRaw == 'female') {
             civilite = 'Mme';
           }
 
           if (prenom.isNotEmpty) {
-            String maskedPrenom = prenom.length > 3 
-                ? "${prenom.substring(0, 3)}${'*'.padLeft(prenom.length - 3, '*')}" 
+            String maskedPrenom = prenom.length > 3
+                ? "${prenom.substring(0, 3)}${'*'.padLeft(prenom.length - 3, '*')}"
                 : prenom;
-            
+
             String maskedNom = nom.isNotEmpty ? "${nom[0]}." : "";
 
             final buffer = StringBuffer();
@@ -244,7 +286,8 @@ class _WebPublicReferralPageState extends State<WebPublicReferralPage> {
         child: SingleChildScrollView(
           child: Container(
             constraints: const BoxConstraints(maxWidth: 550),
-            padding: const EdgeInsets.symmetric(horizontal: 24.0, vertical: 32.0),
+            padding:
+                const EdgeInsets.symmetric(horizontal: 24.0, vertical: 32.0),
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
@@ -263,15 +306,11 @@ class _WebPublicReferralPageState extends State<WebPublicReferralPage> {
 
                 const SizedBox(height: 28),
 
-                // 3. Appel du Widget Enfant : Pied de page et bouton d'action
+                // 3. Appel du Widget Enfant : Pied de page et boutons d'action
                 ReferralFooter(
-                  onDownloadPressed: () async {
-                    final playStoreUrl = _buildPlayStoreUrl();
-                    final uri = Uri.parse(playStoreUrl);
-                    if (await canLaunchUrl(uri)) {
-                      await launchUrl(uri, mode: LaunchMode.externalApplication);
-                    }
-                  },
+                  onDownloadPressed: () =>
+                      _launchExternalUrl(_buildPlayStoreUrl()),
+                  onOpenWebPressed: () => _launchExternalUrl(_buildWebAppUrl()),
                 ),
               ],
             ),

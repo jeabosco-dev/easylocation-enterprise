@@ -2,7 +2,7 @@
   "hosting": [
     {
       "target": "admin",
-      "public": "build/web",
+      "public": "build/web-admin",
       "ignore": [
         "firebase.json",
         "**/.*",

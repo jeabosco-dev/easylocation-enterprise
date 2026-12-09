@@ -41,23 +41,25 @@ class _BoutonPartageState extends State<BoutonPartage> {
   String _construireMessagePartage() {
     final p = widget.property;
     final now = DateTime.now();
-    
+
     // --- LOGIQUE INTELLIGENTE DE DISPONIBILITÉ ---
-    bool estDejaPassee = p.dateDisponibilite != null && p.dateDisponibilite!.isBefore(now);
-    
+    bool estDejaPassee =
+        p.dateDisponibilite != null && p.dateDisponibilite!.isBefore(now);
+
     // 0. Accroche Branding
     String entreprise = "🚀 *Superbe opportunité sur EasyLocation !*\n\n";
 
     // 1. Titre et Localisation
     String entete = "🏠 *${p.typeBien} à louer !*\n";
-    String localite = "📍 ${p.commune}${p.quartier.isNotEmpty ? ' (${p.quartier})' : ''}\n";
-    
+    String localite =
+        "📍 ${p.commune}${p.quartier.isNotEmpty ? ' (${p.quartier})' : ''}\n";
+
     // Prix en gras format WhatsApp
     String prix = "💰 Loyer : *${p.price.toStringAsFixed(0)}\$ / mois*\n\n";
 
     // 2. Détails essentiels (Logique Maison Simple vs Étages)
     String details = "✨ *Détails du bien :*\n";
-    
+
     if (p.maisonEnEtage == false) {
       details += "• Maison simple au sol (non en étage)\n";
     } else {
@@ -71,18 +73,24 @@ class _BoutonPartageState extends State<BoutonPartage> {
       }
     }
 
-    details += "• ${p.nombreChambres} ${p.nombreChambres > 1 ? 'chambres' : 'chambre'}${p.hasSalon ? ' + Salon' : ''}\n";
-    
-    if (p.selectedTypeSol != null && p.selectedTypeSol!.isNotEmpty && p.selectedTypeSol != 'autre') {
-      String typeSol = p.selectedTypeSol!.contains('carrelé') ? "carreaux" : "ciment";
+    details +=
+        "• ${p.nombreChambres} ${p.nombreChambres > 1 ? 'chambres' : 'chambre'}${p.hasSalon ? ' + Salon' : ''}\n";
+
+    if (p.selectedTypeSol != null &&
+        p.selectedTypeSol!.isNotEmpty &&
+        p.selectedTypeSol != 'autre') {
+      String typeSol =
+          p.selectedTypeSol!.contains('carrelé') ? "carreaux" : "ciment";
       details += "• Intérieur en $typeSol\n";
     }
 
     // 3. Commodités internes (Prise en compte des 3 types de toilettes)
     if (p.hasCuisine) details += "• Cuisine\n";
-    if (p.hasToiletteParentale) details += "• Toilette interne privative (chambre parentale)\n";
+    if (p.hasToiletteParentale)
+      details += "• Toilette interne privative (chambre parentale)\n";
     if (p.hasToiletteInterneCommune) details += "• Toilette interne commune\n";
-    if (p.hasToiletteExterne) details += "• Toilette externe (cour / parcelle)\n";
+    if (p.hasToiletteExterne)
+      details += "• Toilette externe (cour / parcelle)\n";
     if (p.hasDepot) details += "• Espace de stockage (Dépôt)\n";
 
     // 4. Services (Adapté avec hasElectricity et typeElectricite)
@@ -93,7 +101,10 @@ class _BoutonPartageState extends State<BoutonPartage> {
 
     if (p.hasElectricity) {
       final typeElec = (p.typeElectricite ?? p.electricite).toLowerCase();
-      if (typeElec.contains('cash') || typeElec.contains('power') || typeElec.contains('propre') || typeElec.contains('solo')) {
+      if (typeElec.contains('cash') ||
+          typeElec.contains('power') ||
+          typeElec.contains('propre') ||
+          typeElec.contains('solo')) {
         details += "• Propre compteur Cash-power ⚡\n";
       } else if (p.typeElectricite != null && p.typeElectricite!.isNotEmpty) {
         details += "• Électricité (${p.typeElectricite}) ⚡\n";
@@ -105,23 +116,26 @@ class _BoutonPartageState extends State<BoutonPartage> {
     // 5. Extérieur et Cohabitation
     if (p.maisonEnclos) details += "• Dans un enclos sécurisé 🛡️\n";
     if (p.hasGarage) details += "• Avec Garage 🚗\n";
-    if (!p.bailleurHabiteAvec) details += "• Bailleur n'habite pas sur place 🔑\n";
-    
+    if (!p.bailleurHabiteAvec)
+      details += "• Bailleur n'habite pas sur place 🔑\n";
+
     // 6. Disponibilité
     String dispo = "";
     if (p.disponibiliteImmediate || estDejaPassee) {
       dispo = "\n✅ *Disponible immédiatement*";
     } else if (p.dateDisponibilite != null) {
-      String dateStr = DateFormat('d MMMM yyyy', 'fr').format(p.dateDisponibilite!);
+      String dateStr =
+          DateFormat('d MMMM yyyy', 'fr').format(p.dateDisponibilite!);
       dispo = "\n⏳ *Libre à partir du $dateStr*";
     }
 
     // 7. Pied de message
-    String pied =
-        "\n\n👉 *Voir les photos et plus de détails :*\n"
+    String pied = "\n\n👉 *Voir les photos et plus de détails :*\n"
         "https://easylocation-be28b.web.app/propriete?id=${p.id}"
         "\n\n📲 *Téléchargez gratuitement EasyLocation sur Google Play :*"
-        "\nhttps://play.google.com/store/apps/details?id=com.easylocation.app";
+        "\nhttps://play.google.com/store/apps/details?id=com.easylocation.app"
+        "\n\n🌐 *Utilisateurs iPhone (iOS) & Ordinateurs : Ouvrez directement la version Web (sans téléchargement)*"
+        "\n👉 https://app.easylocationrdc.com";
 
     return "$entreprise$entete$localite$prix$details$dispo$pied";
   }
@@ -139,7 +153,7 @@ class _BoutonPartageState extends State<BoutonPartage> {
           .collection('proprietes')
           .doc(widget.property.id)
           .update({'shares': FieldValue.increment(1)});
-      
+
       if (mounted) {
         setState(() {
           _localShares += 1;
@@ -160,7 +174,8 @@ class _BoutonPartageState extends State<BoutonPartage> {
           final response = await http.get(Uri.parse(imageUrl));
           if (response.statusCode == 200) {
             final tempDir = await getTemporaryDirectory();
-            final file = File('${tempDir.path}/share_property_${widget.property.id}.jpg');
+            final file = File(
+                '${tempDir.path}/share_property_${widget.property.id}.jpg');
             await file.writeAsBytes(response.bodyBytes);
 
             await Share.shareXFiles(
@@ -172,12 +187,12 @@ class _BoutonPartageState extends State<BoutonPartage> {
             await Share.share(message);
           }
         } catch (imgError) {
-          debugPrint("Erreur lors du téléchargement de l'image pour le partage : $imgError");
+          debugPrint(
+              "Erreur lors du téléchargement de l'image pour le partage : $imgError");
           // Fallback texte seul si le réseau ou le stockage pose problème
           await Share.share(message);
         }
       }
-
     } catch (e) {
       debugPrint("Erreur partage: $e");
     } finally {
@@ -205,7 +220,8 @@ class _BoutonPartageState extends State<BoutonPartage> {
                     height: 28,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.share_outlined, color: Colors.blue, size: 28),
+                : const Icon(Icons.share_outlined,
+                    color: Colors.blue, size: 28),
             const SizedBox(height: 4),
             Text(
               "$_localShares",

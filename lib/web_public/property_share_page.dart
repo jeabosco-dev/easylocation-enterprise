@@ -8,9 +8,18 @@ class WebPublicPropertyPage extends StatelessWidget {
   final String propertyId;
   const WebPublicPropertyPage({super.key, required this.propertyId});
 
+  Future<void> _ouvrirUrl(String url) async {
+    final uri = Uri.parse(url);
+    if (await canLaunchUrl(uri)) {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
-    const playStoreUrl = "https://play.google.com/store/apps/details?id=com.easylocation.app";
+    const playStoreUrl =
+        "https://play.google.com/store/apps/details?id=com.easylocation.app";
+    const webAppUrl = "https://app.easylocationrdc.com";
 
     return Scaffold(
       appBar: AppBar(
@@ -25,7 +34,8 @@ class WebPublicPropertyPage extends StatelessWidget {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
-              const Icon(Icons.home_work_rounded, size: 80, color: Color(0xFF1E5D8F)),
+              const Icon(Icons.home_work_rounded,
+                  size: 80, color: Color(0xFF1E5D8F)),
               const SizedBox(height: 20),
               const Text(
                 "Découvrez cette propriété sur EasyLocation",
@@ -34,30 +44,43 @@ class WebPublicPropertyPage extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Text(
-                propertyId.isNotEmpty ? "Référence du bien : $propertyId" : "Bien immobilier",
+                propertyId.isNotEmpty
+                    ? "Référence du bien : $propertyId"
+                    : "Bien immobilier",
                 style: const TextStyle(fontSize: 16, color: Colors.grey),
               ),
-              const SizedBox(height: 30),
+              const SizedBox(height: 24),
               const Text(
-                "Installez l'application mobile EasyLocation pour consulter tous les détails, contacter le bailleur et louer en toute simplicité.",
+                "Utilisateurs iPhone (iOS) & Ordinateurs : ouvrez directement la version Web sans téléchargement, ou installez l'application Android.",
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 15),
               ),
-              const SizedBox(height: 40),
+              const SizedBox(height: 32),
               ElevatedButton.icon(
-                onPressed: () async {
-                  final uri = Uri.parse(playStoreUrl);
-                  if (await canLaunchUrl(uri)) {
-                    await launchUrl(uri, mode: LaunchMode.externalApplication);
-                  }
-                },
-                icon: const Icon(Icons.download),
-                label: const Text("Télécharger l'application (Play Store)"),
+                onPressed: () => _ouvrirUrl(webAppUrl),
+                icon: const Icon(Icons.language),
+                label: const Text("Ouvrir la version Web (iOS & PC)"),
                 style: ElevatedButton.styleFrom(
                   backgroundColor: const Color(0xFF1E5D8F),
                   foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
-                  textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                  textStyle: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: () => _ouvrirUrl(playStoreUrl),
+                icon: const Icon(Icons.download),
+                label: const Text("Télécharger l'application (Play Store)"),
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: const Color(0xFF1E5D8F),
+                  side: const BorderSide(color: Color(0xFF1E5D8F)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                  textStyle: const TextStyle(
+                      fontSize: 15, fontWeight: FontWeight.w600),
                 ),
               ),
             ],

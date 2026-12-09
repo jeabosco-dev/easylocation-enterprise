@@ -7,6 +7,7 @@ import 'package:easylocation_mvp/widgets/admin/loyalty_settings_widget.dart';
 import 'package:easylocation_mvp/widgets/admin/location_editor_widget.dart';
 import 'package:easylocation_mvp/widgets/admin/category_editor_widget.dart';
 import 'package:easylocation_mvp/widgets/admin/wallet_limit_settings_widget.dart';
+import 'package:easylocation_mvp/widgets/admin/app_update_settings_widget.dart';
 
 class AdminSettingsPage extends StatefulWidget {
   const AdminSettingsPage({super.key});
@@ -34,17 +35,23 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
 
   // 3. ✅ MARKETING (Bienvenue, Parrainage & Fidélité)
   bool _isWelcomeBonusActive = false;
-  final TextEditingController _welcomeAmountController = TextEditingController();
-  final TextEditingController _welcomeDurationController = TextEditingController();
+  final TextEditingController _welcomeAmountController =
+      TextEditingController();
+  final TextEditingController _welcomeDurationController =
+      TextEditingController();
 
   bool _isReferralActive = false;
-  final TextEditingController _referrerRewardController = TextEditingController();
-  final TextEditingController _refereeRewardController = TextEditingController();
+  final TextEditingController _referrerRewardController =
+      TextEditingController();
+  final TextEditingController _refereeRewardController =
+      TextEditingController();
 
   // ✅ VARIABLES FIDÉLITÉ (LOYALTY)
   bool _isLoyaltyActive = false;
-  final TextEditingController _locataireCashbackController = TextEditingController();
-  final TextEditingController _bailleurDiscountController = TextEditingController();
+  final TextEditingController _locataireCashbackController =
+      TextEditingController();
+  final TextEditingController _bailleurDiscountController =
+      TextEditingController();
 
   // 4. Expertise & Paiements
   Map<String, TextEditingController> bailleurControllers = {};
@@ -65,35 +72,42 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
 
   Future<void> _loadCurrentSettings() async {
     try {
-      DocumentSnapshot doc = await _firestore.collection('settings').doc('app_config').get();
+      DocumentSnapshot doc =
+          await _firestore.collection('settings').doc('app_config').get();
       if (doc.exists) {
         final data = doc.data() as Map<String, dynamic>;
         setState(() {
           _tauxUsdController.text = data['taux_usd_cdf']?.toString() ?? "2500";
-          _refundFeeController.text = data['refund_service_fee']?.toString() ?? "5.0";
+          _refundFeeController.text =
+              data['refund_service_fee']?.toString() ?? "5.0";
 
           // ✅ Chargement Bonus de Bienvenue
           if (data['welcome_bonus'] != null) {
             final bonus = data['welcome_bonus'] as Map<String, dynamic>;
             _isWelcomeBonusActive = bonus['is_active'] ?? false;
             _welcomeAmountController.text = bonus['amount']?.toString() ?? "5";
-            _welcomeDurationController.text = bonus['duration_days']?.toString() ?? "30";
+            _welcomeDurationController.text =
+                bonus['duration_days']?.toString() ?? "30";
           }
 
           // ✅ Chargement Parrainage
           if (data['referral_config'] != null) {
             final ref = data['referral_config'] as Map<String, dynamic>;
             _isReferralActive = ref['is_active'] ?? false;
-            _referrerRewardController.text = ref['referrer_reward']?.toString() ?? "5";
-            _refereeRewardController.text = ref['referee_reward']?.toString() ?? "2";
+            _referrerRewardController.text =
+                ref['referrer_reward']?.toString() ?? "5";
+            _refereeRewardController.text =
+                ref['referee_reward']?.toString() ?? "2";
           }
 
           // ✅ CHARGEMENT FIDÉLITÉ (LOYALTY)
           if (data['loyalty_config'] != null) {
             final loyalty = data['loyalty_config'] as Map<String, dynamic>;
             _isLoyaltyActive = loyalty['is_active'] ?? false;
-            _locataireCashbackController.text = loyalty['locataire_cashback_percent']?.toString() ?? "5.0";
-            _bailleurDiscountController.text = loyalty['bailleur_discount_percent']?.toString() ?? "10.0";
+            _locataireCashbackController.text =
+                loyalty['locataire_cashback_percent']?.toString() ?? "5.0";
+            _bailleurDiscountController.text =
+                loyalty['bailleur_discount_percent']?.toString() ?? "10.0";
           }
 
           if (data['company_info'] != null) {
@@ -110,16 +124,20 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
           if (data['taux_expertise'] != null) {
             Map<String, dynamic> expertise = data['taux_expertise'];
             expertise.forEach((niveau, taux) {
-              bailleurControllers[niveau] = TextEditingController(text: taux['bailleur'].toString());
-              locataireControllers[niveau] = TextEditingController(text: taux['locataire'].toString());
+              bailleurControllers[niveau] =
+                  TextEditingController(text: taux['bailleur'].toString());
+              locataireControllers[niveau] =
+                  TextEditingController(text: taux['locataire'].toString());
             });
           }
 
           if (data['payment_accounts'] != null) {
             Map<String, dynamic> accounts = data['payment_accounts'];
             accounts.forEach((key, val) {
-              paymentNumControllers[key] = TextEditingController(text: val['number'] ?? "");
-              paymentNameControllers[key] = TextEditingController(text: val['name'] ?? "");
+              paymentNumControllers[key] =
+                  TextEditingController(text: val['number'] ?? "");
+              paymentNameControllers[key] =
+                  TextEditingController(text: val['name'] ?? "");
             });
           }
 
@@ -129,9 +147,12 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
               return {
                 'id': s['id'] ?? '',
                 'nom': TextEditingController(text: s['nom'] ?? ''),
-                'prix': TextEditingController(text: s['prix']?.toString() ?? '0'),
-                'description': TextEditingController(text: s['description'] ?? ''),
-                'famille': TextEditingController(text: s['famille'] ?? 'ENTRETIEN'), // Ajouté
+                'prix':
+                    TextEditingController(text: s['prix']?.toString() ?? '0'),
+                'description':
+                    TextEditingController(text: s['description'] ?? ''),
+                'famille':
+                    TextEditingController(text: s['famille'] ?? 'ENTRETIEN'),
                 'is_percentage': s['is_percentage'] ?? false,
               };
             }).toList();
@@ -153,7 +174,9 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
       bailleurControllers.forEach((niveau, controller) {
         updatedExpertise[niveau] = {
           "bailleur": double.tryParse(controller.text) ?? 15.0,
-          "locataire": double.tryParse(locataireControllers[niveau]?.text ?? "10.0") ?? 10.0,
+          "locataire":
+              double.tryParse(locataireControllers[niveau]?.text ?? "10.0") ??
+                  10.0,
         };
       });
 
@@ -165,13 +188,16 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
         };
       });
 
-      List<Map<String, dynamic>> updatedUpsell = upsellServiceControllers.map((s) {
+      List<Map<String, dynamic>> updatedUpsell =
+          upsellServiceControllers.map((s) {
         return {
           'id': s['id'],
           'nom': (s['nom'] as TextEditingController).text.trim(),
-          'prix': double.tryParse((s['prix'] as TextEditingController).text) ?? 0.0,
-          'description': (s['description'] as TextEditingController).text.trim(),
-          'famille': (s['famille'] as TextEditingController).text.trim(), // Ajouté
+          'prix':
+              double.tryParse((s['prix'] as TextEditingController).text) ?? 0.0,
+          'description':
+              (s['description'] as TextEditingController).text.trim(),
+          'famille': (s['famille'] as TextEditingController).text.trim(),
           'is_percentage': s['is_percentage'],
         };
       }).toList();
@@ -179,7 +205,7 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
       await _firestore.collection('settings').doc('app_config').set({
         'taux_usd_cdf': double.tryParse(_tauxUsdController.text) ?? 2500.0,
         'refund_service_fee': double.tryParse(_refundFeeController.text) ?? 5.0,
-        
+
         'welcome_bonus': {
           'is_active': _isWelcomeBonusActive,
           'amount': double.tryParse(_welcomeAmountController.text) ?? 5.0,
@@ -188,15 +214,19 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
 
         'referral_config': {
           'is_active': _isReferralActive,
-          'referrer_reward': double.tryParse(_referrerRewardController.text) ?? 5.0,
-          'referee_reward': double.tryParse(_refereeRewardController.text) ?? 2.0,
+          'referrer_reward':
+              double.tryParse(_referrerRewardController.text) ?? 5.0,
+          'referee_reward':
+              double.tryParse(_refereeRewardController.text) ?? 2.0,
         },
 
         // ✅ SAUVEGARDE CONFIGURATION FIDÉLITÉ
         'loyalty_config': {
           'is_active': _isLoyaltyActive,
-          'locataire_cashback_percent': double.tryParse(_locataireCashbackController.text) ?? 5.0,
-          'bailleur_discount_percent': double.tryParse(_bailleurDiscountController.text) ?? 10.0,
+          'locataire_cashback_percent':
+              double.tryParse(_locataireCashbackController.text) ?? 5.0,
+          'bailleur_discount_percent':
+              double.tryParse(_bailleurDiscountController.text) ?? 10.0,
         },
 
         'taux_expertise': updatedExpertise,
@@ -214,10 +244,12 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
         'last_updated': FieldValue.serverTimestamp(),
       }, SetOptions(merge: true));
 
-      ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text("✅ Configuration enregistrée !"), backgroundColor: Colors.green));
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text("✅ Configuration enregistrée !"),
+          backgroundColor: Colors.green));
     } catch (e) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text("❌ Erreur: $e")));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text("❌ Erreur: $e")));
     } finally {
       setState(() => _isLoading = false);
     }
@@ -225,10 +257,11 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
 
   @override
   Widget build(BuildContext context) {
-    if (_isLoading) return const Scaffold(body: Center(child: CircularProgressIndicator()));
+    if (_isLoading)
+      return const Scaffold(body: Center(child: CircularProgressIndicator()));
 
     return DefaultTabController(
-      length: 9, 
+      length: 10,
       child: Scaffold(
         appBar: AppBar(
           title: const Text("Paramètres Admin - EasyLocation"),
@@ -244,6 +277,7 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
               Tab(icon: Icon(Icons.map), text: "Zones Géo"),
               Tab(icon: Icon(Icons.category), text: "Catégories Biens"),
               Tab(icon: Icon(Icons.wallet_travel), text: "Wallet"),
+              Tab(icon: Icon(Icons.system_update_alt), text: "Mises à jour"),
             ],
           ),
         ),
@@ -264,25 +298,29 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
                       onAddService: () {
                         setState(() {
                           upsellServiceControllers.add({
-                            'id': 'SERVICE_${DateTime.now().millisecondsSinceEpoch}',
+                            'id':
+                                'SERVICE_${DateTime.now().millisecondsSinceEpoch}',
                             'nom': TextEditingController(),
                             'prix': TextEditingController(),
                             'description': TextEditingController(),
-                            'famille': TextEditingController(text: 'ENTRETIEN'), // Corrigé
+                            'famille': TextEditingController(text: 'ENTRETIEN'),
                             'is_percentage': false,
                           });
                         });
                       },
                       onRemoveService: (index) {
-                        setState(() => upsellServiceControllers.removeAt(index));
+                        setState(
+                            () => upsellServiceControllers.removeAt(index));
                       },
                       onTogglePercentage: (index, value) {
-                        setState(() => upsellServiceControllers[index]['is_percentage'] = value);
+                        setState(() => upsellServiceControllers[index]
+                            ['is_percentage'] = value);
                       },
                     ),
                     const LocationEditorWidget(),
                     const CategoryEditorWidget(),
-                    const WalletLimitSettingsWidget(), 
+                    const WalletLimitSettingsWidget(),
+                    const AppUpdateSettingsWidget(),
                   ],
                 ),
               ),
@@ -300,28 +338,41 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text("🎁 Bonus de Bienvenue", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          const Text("Ces crédits sont offerts automatiquement à chaque nouvel utilisateur inscrit.", style: TextStyle(color: Colors.grey)),
+          const Text("🎁 Bonus de Bienvenue",
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          const Text(
+              "Ces crédits sont offerts automatiquement à chaque nouvel utilisateur inscrit.",
+              style: TextStyle(color: Colors.grey)),
           const SizedBox(height: 20),
           Card(
             elevation: 0,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12), side: BorderSide(color: Colors.grey.shade300)),
+            shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: Colors.grey.shade300)),
             child: Padding(
               padding: const EdgeInsets.all(16.0),
               child: Column(
                 children: [
                   SwitchListTile(
                     title: const Text("Activer le bonus de bienvenue"),
-                    subtitle: Text(_isWelcomeBonusActive ? "Le bonus est actuellement DISTRIBUÉ" : "Le bonus est actuellement DÉSACTIVÉ"),
+                    subtitle: Text(_isWelcomeBonusActive
+                        ? "Le bonus est actuellement DISTRIBUÉ"
+                        : "Le bonus est actuellement DÉSACTIVÉ"),
                     value: _isWelcomeBonusActive,
-                    onChanged: (val) => setState(() => _isWelcomeBonusActive = val),
+                    onChanged: (val) =>
+                        setState(() => _isWelcomeBonusActive = val),
                   ),
                   const Divider(),
                   Wrap(
-                    spacing: 20, runSpacing: 20,
+                    spacing: 20,
+                    runSpacing: 20,
                     children: [
-                      _buildField(_welcomeAmountController, "Montant Offert (\$)", Icons.monetization_on, 300, isNumeric: true),
-                      _buildField(_welcomeDurationController, "Durée de validité (Jours)", Icons.timer, 300, isNumeric: true),
+                      _buildField(_welcomeAmountController,
+                          "Montant Offert (\$)", Icons.monetization_on, 300,
+                          isNumeric: true),
+                      _buildField(_welcomeDurationController,
+                          "Durée de validité (Jours)", Icons.timer, 300,
+                          isNumeric: true),
                     ],
                   ),
                 ],
@@ -355,10 +406,13 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Wrap(
-        spacing: 20, runSpacing: 20,
+        spacing: 20,
+        runSpacing: 20,
         children: [
-          _buildField(_nameController, "Nom de l'Entreprise", Icons.business, 400),
-          _buildField(_addressController, "Adresse Physique", Icons.location_on, 400),
+          _buildField(
+              _nameController, "Nom de l'Entreprise", Icons.business, 400),
+          _buildField(
+              _addressController, "Adresse Physique", Icons.location_on, 400),
           _buildField(_emailController, "Email contact", Icons.email, 280),
           _buildField(_telController, "Téléphone", Icons.phone, 280),
           _buildField(_rccmController, "N° RCCM", Icons.app_registration, 190),
@@ -373,22 +427,29 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Wrap(
-        spacing: 20, runSpacing: 20,
+        spacing: 20,
+        runSpacing: 20,
         children: paymentNumControllers.keys.map((network) {
           return Container(
-            width: 350, padding: const EdgeInsets.all(16),
+            width: 350,
+            padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: Colors.white, borderRadius: BorderRadius.circular(12),
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(12),
               border: Border.all(color: Colors.grey.shade300),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(network.toUpperCase(), style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.blue)),
+                Text(network.toUpperCase(),
+                    style: const TextStyle(
+                        fontWeight: FontWeight.bold, color: Colors.blue)),
                 const Divider(),
-                _buildField(paymentNumControllers[network]!, "Numéro", Icons.phone_android, 320),
+                _buildField(paymentNumControllers[network]!, "Numéro",
+                    Icons.phone_android, 320),
                 const SizedBox(height: 10),
-                _buildField(paymentNameControllers[network]!, "Nom titulaire", Icons.person, 320),
+                _buildField(paymentNameControllers[network]!, "Nom titulaire",
+                    Icons.person, 320),
               ],
             ),
           );
@@ -401,10 +462,15 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
     return Padding(
       padding: const EdgeInsets.all(24),
       child: Wrap(
-        spacing: 20, runSpacing: 20,
+        spacing: 20,
+        runSpacing: 20,
         children: [
-          _buildField(_tauxUsdController, "Taux de change (1 USD = ? CDF)", Icons.currency_exchange, 350, isNumeric: true),
-          _buildField(_refundFeeController, "Frais de Service (Retrait \$)", Icons.payments, 350, isNumeric: true),
+          _buildField(_tauxUsdController, "Taux de change (1 USD = ? CDF)",
+              Icons.currency_exchange, 350,
+              isNumeric: true),
+          _buildField(_refundFeeController, "Frais de Service (Retrait \$)",
+              Icons.payments, 350,
+              isNumeric: true),
         ],
       ),
     );
@@ -414,20 +480,32 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
     return SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: Table(
-        border: TableBorder.all(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(8)),
+        border: TableBorder.all(
+            color: Colors.grey.shade300,
+            borderRadius: BorderRadius.circular(8)),
         children: [
           const TableRow(
             decoration: BoxDecoration(color: Colors.blueGrey),
             children: [
-              Padding(padding: EdgeInsets.all(12), child: Text("NIVEAU", style: TextStyle(color: Colors.white))),
-              Padding(padding: EdgeInsets.all(12), child: Text("BAILLEUR (%)", style: TextStyle(color: Colors.white))),
-              Padding(padding: EdgeInsets.all(12), child: Text("LOCATAIRE (%)", style: TextStyle(color: Colors.white))),
+              Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text("NIVEAU", style: TextStyle(color: Colors.white))),
+              Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text("BAILLEUR (%)",
+                      style: TextStyle(color: Colors.white))),
+              Padding(
+                  padding: EdgeInsets.all(12),
+                  child: Text("LOCATAIRE (%)",
+                      style: TextStyle(color: Colors.white))),
             ],
           ),
           ...bailleurControllers.keys.map((niveau) {
             return TableRow(
               children: [
-                Padding(padding: const EdgeInsets.all(12), child: Text(niveau.toUpperCase())),
+                Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(niveau.toUpperCase())),
                 _buildTableCellField(bailleurControllers[niveau]!),
                 _buildTableCellField(locataireControllers[niveau]!),
               ],
@@ -438,13 +516,20 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
     );
   }
 
-  Widget _buildField(TextEditingController controller, String label, IconData icon, double width, {bool isNumeric = false}) {
+  Widget _buildField(TextEditingController controller, String label,
+      IconData icon, double width,
+      {bool isNumeric = false}) {
     return SizedBox(
       width: width,
       child: TextFormField(
         controller: controller,
-        keyboardType: isNumeric ? const TextInputType.numberWithOptions(decimal: true) : TextInputType.text,
-        decoration: InputDecoration(labelText: label, prefixIcon: Icon(icon), border: const OutlineInputBorder()),
+        keyboardType: isNumeric
+            ? const TextInputType.numberWithOptions(decimal: true)
+            : TextInputType.text,
+        decoration: InputDecoration(
+            labelText: label,
+            prefixIcon: Icon(icon),
+            border: const OutlineInputBorder()),
       ),
     );
   }
@@ -465,12 +550,14 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
     return Container(
       padding: const EdgeInsets.all(20),
       child: SizedBox(
-        width: double.infinity, height: 55,
+        width: double.infinity,
+        height: 55,
         child: ElevatedButton.icon(
           onPressed: _saveSettings,
           icon: const Icon(Icons.save_alt),
           label: const Text("APPLIQUER LES MODIFICATIONS"),
-          style: ElevatedButton.styleFrom(backgroundColor: Colors.blueGrey, foregroundColor: Colors.white),
+          style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.blueGrey, foregroundColor: Colors.white),
         ),
       ),
     );
@@ -501,7 +588,7 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
       (s['nom'] as TextEditingController).dispose();
       (s['prix'] as TextEditingController).dispose();
       (s['description'] as TextEditingController).dispose();
-      (s['famille'] as TextEditingController).dispose(); // Ajouté
+      (s['famille'] as TextEditingController).dispose();
     }
     super.dispose();
   }

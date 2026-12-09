@@ -1,11 +1,10 @@
+// lib/screens/verification_otp_update_phone_page.dart
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'dart:async';
 import 'package:sentry_flutter/sentry_flutter.dart';
-
-// Fichier : lib/screens/verification_otp_update_phone_page.dart
 
 class VerificationOtpUpdatePhonePage extends StatefulWidget {
   final String verificationId;
@@ -32,6 +31,7 @@ class _VerificationOtpUpdatePhonePageState
   final _auth = FirebaseAuth.instance;
 
   bool _isLoading = false;
+  bool _isSubmitting = false;
   bool _isOtpVisible = false;
   int _resendCountdown = 60;
   Timer? _resendTimer;
@@ -72,7 +72,7 @@ class _VerificationOtpUpdatePhonePageState
 
         if (_resendCountdown == 0) {
           timer.cancel();
-          setState(() {});
+          if (mounted) setState(() {});
         } else {
           setState(() => _resendCountdown--);
         }
@@ -83,10 +83,9 @@ class _VerificationOtpUpdatePhonePageState
   Future<void> _applyAutoCredential(
     PhoneAuthCredential credential,
   ) async {
-    if (!mounted) return;
+    if (!mounted || _isSubmitting) return;
 
     setState(() {
-      _isLoading = true;
       _otpCtrl.text = credential.smsCode ?? '';
     });
 
@@ -94,11 +93,18 @@ class _VerificationOtpUpdatePhonePageState
   }
 
   Future<void> _verifyAndChangePhone() async {
-    if (_isLoading) return;
+    if (_isSubmitting || _isLoading) return;
 
     final otp = _otpCtrl.text.trim();
-
     if (otp.length != 6) return;
+
+    if (_currentVerificationId.isEmpty) {
+      _showSnackBar(
+        'Session de vérification manquante. Revenez en arrière pour renvoyer le code.',
+        isError: true,
+      );
+      return;
+    }
 
     final credential = PhoneAuthProvider.credential(
       verificationId: _currentVerificationId,
@@ -111,10 +117,12 @@ class _VerificationOtpUpdatePhonePageState
   Future<void> _processPhoneUpdate(
     PhoneAuthCredential credential,
   ) async {
-    if (_isLoading && _otpCtrl.text.length < 6) return;
-    if (!mounted) return;
+    if (_isSubmitting || !mounted) return;
 
-    setState(() => _isLoading = true);
+    setState(() {
+      _isLoading = true;
+      _isSubmitting = true;
+    });
 
     try {
       final user = _auth.currentUser;
@@ -126,16 +134,15 @@ class _VerificationOtpUpdatePhonePageState
         );
       }
 
-      // 1. Mettre à jour Firebase Auth.
+      // 1. Mettre à jour le numéro dans Firebase Auth.
       await user.updatePhoneNumber(credential);
 
-      // 2. Exécuter le callback pour mettre à jour Firestore.
+      // 2. Exécuter le callback pour mettre à jour Firestore / l'état appelant.
       widget.onVerificationComplete();
 
       // 3. Revenir à la page précédente.
-      if (mounted) {
-        Navigator.pop(context);
-      }
+      if (!context.mounted) return;
+      Navigator.pop(context);
     } on FirebaseAuthException catch (e) {
       String message = 'Erreur de validation.';
 
@@ -145,37 +152,39 @@ class _VerificationOtpUpdatePhonePageState
         message = 'Code expiré, renvoyez-en un nouveau.';
       } else if (e.code == 'user-not-found') {
         message = 'Aucun utilisateur connecté.';
+      } else if (e.code == 'credential-already-in-use') {
+        message = 'Ce numéro est déjà associé à un autre compte.';
       }
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(message),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      _showSnackBar(message, isError: true);
     } catch (e, stackTrace) {
       await Sentry.captureException(
         e,
         stackTrace: stackTrace,
       );
 
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Une erreur est survenue lors de la mise à jour.',
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+      _showSnackBar(
+        'Une erreur est survenue lors de la mise à jour.',
+        isError: true,
+      );
     } finally {
       if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _isSubmitting = false;
+        });
       }
     }
+  }
+
+  void _showSnackBar(String message, {bool isError = false}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        backgroundColor: isError ? Colors.red : null,
+      ),
+    );
   }
 
   @override
@@ -195,7 +204,6 @@ class _VerificationOtpUpdatePhonePageState
               color: Colors.blue,
             ),
             const SizedBox(height: 24),
-
             Text(
               'Saisissez le code envoyé au\n${widget.telephone}',
               textAlign: TextAlign.center,
@@ -204,26 +212,20 @@ class _VerificationOtpUpdatePhonePageState
                 fontWeight: FontWeight.w500,
               ),
             ),
-
             const SizedBox(height: 32),
-
             TextField(
               controller: _otpCtrl,
               enabled: !_isLoading,
               keyboardType: TextInputType.number,
               textAlign: TextAlign.center,
               autofocus: true,
-
-              // Masquer ou afficher le code OTP.
               obscureText: !_isOtpVisible,
               obscuringCharacter: '•',
-
               style: const TextStyle(
                 fontSize: 24,
                 letterSpacing: 8,
                 fontWeight: FontWeight.bold,
               ),
-
               decoration: InputDecoration(
                 hintText: '000000',
                 hintStyle: const TextStyle(
@@ -240,8 +242,6 @@ class _VerificationOtpUpdatePhonePageState
                     width: 2,
                   ),
                 ),
-
-                // Bouton œil.
                 suffixIcon: IconButton(
                   onPressed: _isLoading
                       ? null
@@ -251,30 +251,23 @@ class _VerificationOtpUpdatePhonePageState
                           });
                         },
                   icon: Icon(
-                    _isOtpVisible
-                        ? Icons.visibility_off
-                        : Icons.visibility,
+                    _isOtpVisible ? Icons.visibility_off : Icons.visibility,
                   ),
-                  tooltip: _isOtpVisible
-                      ? 'Masquer le code'
-                      : 'Afficher le code',
+                  tooltip:
+                      _isOtpVisible ? 'Masquer le code' : 'Afficher le code',
                 ),
               ),
-
               inputFormatters: [
                 FilteringTextInputFormatter.digitsOnly,
                 LengthLimitingTextInputFormatter(6),
               ],
-
               onChanged: (value) {
-                if (value.length == 6 && !_isLoading) {
+                if (value.length == 6 && !_isLoading && !_isSubmitting) {
                   _verifyAndChangePhone();
                 }
               },
             ),
-
             const SizedBox(height: 25),
-
             if (_resendCountdown > 0)
               Text(
                 'Renvoyer le code dans $_resendCountdown s',
@@ -285,27 +278,19 @@ class _VerificationOtpUpdatePhonePageState
                 onPressed: _isLoading
                     ? null
                     : () {
-                        ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text(
-                              'Veuillez revenir en arrière pour renvoyer le code.',
-                            ),
-                          ),
+                        _showSnackBar(
+                          'Veuillez revenir en arrière pour renvoyer le code.',
                         );
                       },
                 icon: const Icon(Icons.refresh),
                 label: const Text('Renvoyer un SMS'),
               ),
-
             const SizedBox(height: 40),
-
             SizedBox(
               width: double.infinity,
               height: 55,
               child: ElevatedButton(
-                onPressed: _isLoading
-                    ? null
-                    : _verifyAndChangePhone,
+                onPressed: _isLoading ? null : _verifyAndChangePhone,
                 style: ElevatedButton.styleFrom(
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(12),

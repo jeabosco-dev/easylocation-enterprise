@@ -7,9 +7,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
 import 'package:easylocation_mvp/models/user_model.dart';
 import 'package:easylocation_mvp/models/community_goal_model.dart';
-import 'package:easylocation_mvp/services/user_service.dart'; 
+import 'package:easylocation_mvp/services/user_service.dart';
 import 'package:easylocation_mvp/services/config_service.dart';
-import 'package:easylocation_mvp/services/goal_tracking_service.dart'; 
+import 'package:easylocation_mvp/services/goal_tracking_service.dart';
 import 'package:easylocation_mvp/constants/all_constants.dart';
 
 class UiException implements Exception {
@@ -31,7 +31,9 @@ class AuthService {
   }) async {
     try {
       final user = _auth.currentUser;
-      if (user == null) throw UiException("Aucun utilisateur connecté au téléphone.");
+      if (user == null) {
+        throw UiException("Aucun utilisateur connecté au téléphone.");
+      }
 
       AuthCredential credential = EmailAuthProvider.credential(
         email: email,
@@ -62,7 +64,9 @@ class AuthService {
     try {
       final existingUser = await _userService.getUserByPhoneNumber(phoneNumber);
       if (existingUser != null) {
-        throw UiException("Ce numéro est déjà associé à un compte. Veuillez vous connecter.");
+        throw UiException(
+          "Ce numéro est déjà associé à un compte. Veuillez vous connecter.",
+        );
       }
     } catch (e) {
       if (e is UiException) rethrow;
@@ -79,6 +83,28 @@ class AuthService {
     required void Function(String) codeAutoRetrievalTimeout,
     Duration timeout = const Duration(seconds: 60),
   }) async {
+    if (kIsWeb) {
+      // Sur le Web, Firebase Auth utilise signInWithPhoneNumber (gère reCAPTCHA automatiquement)
+      try {
+        final ConfirmationResult confirmationResult =
+            await _auth.signInWithPhoneNumber(phoneNumber);
+        // On déclenche codeSent avec le verificationId généré pour naviguer vers VerificationOtpPage
+        codeSent(confirmationResult.verificationId, null);
+      } on FirebaseAuthException catch (e) {
+        onVerificationFailed(e);
+      } catch (e, s) {
+        await Sentry.captureException(e, stackTrace: s);
+        onVerificationFailed(
+          FirebaseAuthException(
+            code: 'web-phone-auth-error',
+            message: e.toString(),
+          ),
+        );
+      }
+      return;
+    }
+
+    // Sur Android / iOS natif : flux mobile standard inchangé
     await _auth.verifyPhoneNumber(
       phoneNumber: phoneNumber,
       timeout: timeout,
@@ -93,14 +119,21 @@ class AuthService {
     try {
       final userCredential = await _auth.signInWithCredential(credential);
       final firebaseUser = userCredential.user;
-      if (firebaseUser == null) throw UiException("Échec de l'authentification.");
+      if (firebaseUser == null) {
+        throw UiException("Échec de l'authentification.");
+      }
 
       final userProfile = await _userService.getUser(firebaseUser.uid);
       if (userProfile == null) {
-        throw UiException("Profil introuvable. Veuillez finaliser votre inscription.");
+        throw UiException(
+          "Profil introuvable. Veuillez finaliser votre inscription.",
+        );
       }
 
-      unawaited(_firestore.collection(FirestoreCollections.utilisateurs).doc(firebaseUser.uid).update({
+      unawaited(_firestore
+          .collection(FirestoreCollections.utilisateurs)
+          .doc(firebaseUser.uid)
+          .update({
         'isVerified': true,
         'updatedAt': FieldValue.serverTimestamp(),
       }).catchError((e) => Sentry.captureException(e)));
@@ -123,15 +156,18 @@ class AuthService {
     try {
       // --- 1. SÉCURITÉ PARTENAIRE (B2B) ---
       if (referrerId != null && referrerId.startsWith('PART-')) {
-        final partnerDoc = await _firestore.collection('partenaires').doc(referrerId).get();
-        
+        final partnerDoc =
+            await _firestore.collection('partenaires').doc(referrerId).get();
+
         if (partnerDoc.exists) {
           final pData = partnerDoc.data()!;
           final bool isActive = pData['is_active'] ?? false;
           final String status = pData['status'] ?? 'inactive';
 
           if (!isActive || status != 'active') {
-            throw UiException("Ce code partenaire n'est plus valide. Veuillez contacter le support.");
+            throw UiException(
+              "Ce code partenaire n'est plus valide. Veuillez contacter le support.",
+            );
           }
         } else {
           throw UiException("Code partenaire introuvable.");
@@ -141,11 +177,13 @@ class AuthService {
       // --- 2. AUTHENTIFICATION FIREBASE ---
       final userCredential = await _auth.signInWithCredential(credential);
       final firebaseUser = userCredential.user;
-      if (firebaseUser == null) throw UiException("Erreur d'identité Firebase.");
+      if (firebaseUser == null) {
+        throw UiException("Erreur d'identité Firebase.");
+      }
 
       // --- 3. PRÉPARATION DES DONNÉES & STRUCTURE REFERRAL ---
       Map<String, dynamic> processedUserData = Map.from(userData);
-      
+
       if (referrerId != null && !processedUserData.containsKey('referral')) {
         processedUserData['referral'] = {
           'type': referrerId.startsWith('PART-') ? 'partner' : 'user',
@@ -173,7 +211,8 @@ class AuthService {
         try {
           String prenomFilleul = userData['prenom'] ?? 'Utilisateur';
           String nomFilleul = userData['nom'] ?? '';
-          String maskedName = "$prenomFilleul ${nomFilleul.isNotEmpty ? '${nomFilleul[0]}.' : ''}";
+          String maskedName =
+              "$prenomFilleul ${nomFilleul.isNotEmpty ? '${nomFilleul[0]}.' : ''}";
 
           // Écriture automatique dans la sous-collection du parrain (PART- ou UID)
           await _firestore
@@ -193,19 +232,26 @@ class AuthService {
             'stats_comptes': FieldValue.increment(1),
             'last_activity': FieldValue.serverTimestamp(),
           }, SetOptions(merge: true));
-
         } catch (e) {
-          debugPrint("⚠️ Erreur lors de l'enregistrement automatique chez le parrain : $e");
+          debugPrint(
+            "⚠️ Erreur lors de l'enregistrement automatique chez le parrain : $e",
+          );
         }
       }
 
       // --- 5. ATTRIBUTION DU BONUS ET CRÉATION DU WALLET (UNIQUEMENT POUR LES LOCATAIRES) ---
-      if (estLocataire && config.isWelcomeBonusActive && config.welcomeBonusAmount > 0) {
-        DateTime expiry = DateTime.now().add(Duration(days: config.welcomeBonusDurationDays));
+      if (estLocataire &&
+          config.isWelcomeBonusActive &&
+          config.welcomeBonusAmount > 0) {
+        DateTime expiry =
+            DateTime.now().add(Duration(days: config.welcomeBonusDurationDays));
 
-        await _firestore.collection(FirestoreCollections.wallets).doc(firebaseUser.uid).set({
+        await _firestore
+            .collection(FirestoreCollections.wallets)
+            .doc(firebaseUser.uid)
+            .set({
           'userId': firebaseUser.uid,
-          'phoneNumber': userData['telephone'] ?? '', 
+          'phoneNumber': userData['telephone'] ?? '',
           'balance': 0.0,
           'bonusBalance': config.welcomeBonusAmount.toDouble(),
           'cashback_balance': 0.0,
@@ -220,12 +266,17 @@ class AuthService {
           'isSuspended': false,
           'ville': userData['ville'] ?? 'Bukavu',
         }, SetOptions(merge: true));
-        
-        debugPrint("🎁 Bonus de bienvenue de ${config.welcomeBonusAmount} USD attribué au locataire");
+
+        debugPrint(
+          "🎁 Bonus de bienvenue de ${config.welcomeBonusAmount} USD attribué au locataire",
+        );
       } else {
-        await _firestore.collection(FirestoreCollections.wallets).doc(firebaseUser.uid).set({
+        await _firestore
+            .collection(FirestoreCollections.wallets)
+            .doc(firebaseUser.uid)
+            .set({
           'userId': firebaseUser.uid,
-          'phoneNumber': userData['telephone'] ?? '', 
+          'phoneNumber': userData['telephone'] ?? '',
           'balance': 0.0,
           'bonusBalance': 0.0,
           'bonusExpiryDate': null,
@@ -239,8 +290,8 @@ class AuthService {
       // --- 6. TRACKING DU CHALLENGE COMMUNAUTAIRE ---
       String userVille = userData['ville'] ?? 'Bukavu';
       unawaited(_goalService.trackAction(
-        ville: userVille, 
-        type: MissionType.inscriptions
+        ville: userVille,
+        type: MissionType.inscriptions,
       ));
 
       return firebaseUser;
@@ -256,7 +307,10 @@ class AuthService {
     if (user == null) return null;
 
     try {
-      final doc = await _firestore.collection(FirestoreCollections.utilisateurs).doc(user.uid).get();
+      final doc = await _firestore
+          .collection(FirestoreCollections.utilisateurs)
+          .doc(user.uid)
+          .get();
       if (doc.exists) {
         return doc.data()?['role'] as String?;
       }
