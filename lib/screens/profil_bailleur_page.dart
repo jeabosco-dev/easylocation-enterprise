@@ -20,8 +20,10 @@ import '../providers/user_profile_provider.dart';
 import '../providers/wallet_provider.dart';
 import '../services/config_service.dart';
 import '../models/user_model.dart';
+import '../models/marketing_campaign_model.dart';
 import '../widgets/card_parrainage.dart';
 import '../widgets/espace_partenaire_widget.dart';
+import '../widgets/marketing_campaign_carousel.dart';
 
 // Importations des constantes globales
 import 'package:easylocation_mvp/constants/all_constants.dart';
@@ -74,7 +76,8 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
           drawer: const AppDrawer(),
           appBar: AppBar(
             title: const Text('Tableau de Bord',
-                style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black)),
+                style: TextStyle(
+                    fontWeight: FontWeight.bold, color: Colors.black)),
             backgroundColor: Colors.white,
             elevation: 0,
             iconTheme: const IconThemeData(color: Colors.black),
@@ -83,8 +86,10 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
           body: RefreshIndicator(
             onRefresh: () => _handleRefresh(context, uid),
             child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-              padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10),
+              physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics()),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -100,7 +105,14 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
 
                   // 2. WALLET
                   const WalletStatusCard(),
-                  const SizedBox(height: 15),
+                  const SizedBox(height: 12),
+
+                  // NOUVEAU : CARROUSEL MARKETING (masqué s'il n'y a aucune campagne active)
+                  const MarketingCampaignCarousel(
+                    audience: CampaignAudience.bailleur,
+                    height: 142,
+                  ),
+                  const SizedBox(height: 14),
 
                   // 3. COMMANDES SERVICES
                   MesCommandesServicesWidget(userId: uid),
@@ -124,7 +136,8 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Text("Services de maintenance",
-                            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+                            style: TextStyle(
+                                fontSize: 18, fontWeight: FontWeight.bold)),
                         Text("Préparez vos maisons pour les futurs locataires",
                             style: TextStyle(color: Colors.grey, fontSize: 13)),
                       ],
@@ -158,7 +171,9 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
           icon: Icons.add_home_rounded,
           isPrimary: true,
           onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (context) => const FormulaireDeMiseEnPublicationPage()),
+            MaterialPageRoute(
+                builder: (context) =>
+                    const FormulaireDeMiseEnPublicationPage()),
           ),
         ),
         const SizedBox(height: 12),
@@ -168,7 +183,8 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
           icon: Icons.explore_rounded,
           isPrimary: false,
           onTap: () => Navigator.of(context).push(
-            MaterialPageRoute(builder: (context) => const MaisonsPublieesPage()),
+            MaterialPageRoute(
+                builder: (context) => const MaisonsPublieesPage()),
           ),
         ),
       ],
@@ -176,7 +192,10 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
   }
 
   Widget _buildFullWidthButton(BuildContext context,
-      {required String label, required IconData icon, required bool isPrimary, required VoidCallback onTap}) {
+      {required String label,
+      required IconData icon,
+      required bool isPrimary,
+      required VoidCallback onTap}) {
     final theme = Theme.of(context);
     return SizedBox(
       width: double.infinity,
@@ -185,21 +204,27 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
           ? ElevatedButton.icon(
               onPressed: onTap,
               icon: Icon(icon),
-              label: Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              label: Text(label,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold)),
               style: ElevatedButton.styleFrom(
                 backgroundColor: theme.colorScheme.primary,
                 foregroundColor: Colors.white,
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
                 elevation: 2,
               ),
             )
           : OutlinedButton.icon(
               onPressed: onTap,
               icon: Icon(icon),
-              label: Text(label, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              label: Text(label,
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold)),
               style: OutlinedButton.styleFrom(
                 side: BorderSide(color: theme.colorScheme.primary, width: 1.5),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12)),
               ),
             ),
     );
@@ -220,7 +245,8 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
                 icon: Icons.house_siding_rounded,
                 color: Colors.blue,
                 onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (context) => const GestionProprietesPage()),
+                  MaterialPageRoute(
+                      builder: (context) => const GestionProprietesPage()),
                 ),
               ),
             ),
@@ -233,7 +259,8 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
                 color: Colors.orange,
                 badgeCount: 0,
                 onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (context) => const SuiviLocationsBailleurPage()),
+                  MaterialPageRoute(
+                      builder: (context) => const SuiviLocationsBailleurPage()),
                 ),
               ),
             ),
@@ -249,7 +276,8 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
                 icon: Icons.people_alt_rounded,
                 color: Colors.indigo,
                 onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(builder: (context) => const MesLocatairesPage()),
+                  MaterialPageRoute(
+                      builder: (context) => const MesLocatairesPage()),
                 ),
               ),
             ),
@@ -257,14 +285,16 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
             Expanded(
               child: _buildSmallCard(
                 context,
-                title: "Gagner ${rewardRate.toStringAsFixed(rewardRate.truncateToDouble() == rewardRate ? 0 : 1)}%",
+                title:
+                    "Gagner ${rewardRate.toStringAsFixed(rewardRate.truncateToDouble() == rewardRate ? 0 : 1)}%",
                 icon: Icons.card_giftcard_rounded,
                 color: Colors.purple,
                 onTap: () {
                   showDialog(
                     context: context,
                     builder: (context) => Dialog(
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20)),
                       child: const CardParrainage(),
                     ),
                   );
@@ -293,7 +323,7 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
               ),
             ),
             const SizedBox(width: 12),
-            const Expanded(child: SizedBox()), 
+            const Expanded(child: SizedBox()),
           ],
         ),
       ],
@@ -301,7 +331,11 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
   }
 
   Widget _buildSmallCard(BuildContext context,
-      {required String title, required IconData icon, required Color color, int badgeCount = 0, required VoidCallback onTap}) {
+      {required String title,
+      required IconData icon,
+      required Color color,
+      int badgeCount = 0,
+      required VoidCallback onTap}) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
@@ -310,7 +344,12 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(20),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 10, offset: const Offset(0, 4))],
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withOpacity(0.03),
+                blurRadius: 10,
+                offset: const Offset(0, 4))
+          ],
           border: Border.all(color: Colors.grey.shade100),
         ),
         child: Column(
@@ -321,7 +360,9 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
               child: Icon(icon, size: 28, color: color),
             ),
             const SizedBox(height: 8),
-            Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            Text(title,
+                style:
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
           ],
         ),
       ),

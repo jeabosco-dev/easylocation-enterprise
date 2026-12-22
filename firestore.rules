@@ -303,6 +303,13 @@ service cloud.firestore {
       allow write: if isSuperAdmin();
     }
 
+    match /marketing_campaigns/{campaignId} {
+      allow read: if isSignedIn();
+      allow create, update, delete: if isSuperAdmin() ||
+                                      isInDepartment('DIRECTION GÉNÉRALE') ||
+                                      isInDepartment('MARKETING');
+    }
+
     match /settings/app_config { allow read: if true; }
     match /settings/{docId} { 
       allow read: if isStaff(); 

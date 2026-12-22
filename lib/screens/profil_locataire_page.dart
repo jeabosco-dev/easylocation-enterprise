@@ -9,20 +9,24 @@ import 'dart:async';
 // Importations des services et providers
 import '../providers/user_profile_provider.dart';
 import '../providers/contract_provider.dart';
-import '../providers/wallet_provider.dart'; 
+import '../providers/wallet_provider.dart';
 import '../services/config_service.dart';
 
 // Importations des constantes globales
 import 'package:easylocation_mvp/constants/all_constants.dart';
 
+// Importations des modèles
+import '../models/marketing_campaign_model.dart';
+
 // Importations des widgets
 import '../widgets/section_alertes_widget.dart';
 import '../widgets/section_recommandations_widget.dart';
-import '../widgets/entete_profil_widget.dart'; 
+import '../widgets/entete_profil_widget.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/wallet_status_card.dart';
-import '../widgets/card_parrainage.dart'; 
+import '../widgets/card_parrainage.dart';
 import '../widgets/espace_partenaire_widget.dart';
+import '../widgets/marketing_campaign_carousel.dart';
 
 // ✅ NOUVEAUX WIDGETS SERVICES
 import '../widgets/mes_commandes_services_widget.dart';
@@ -33,10 +37,10 @@ import 'package:easylocation_mvp/screens/maisons_publiees_page.dart';
 import 'package:easylocation_mvp/screens/ma_location_page.dart';
 import 'mes_favoris_page.dart';
 import 'historique_locataire_page.dart';
-import 'mes_factures_page.dart'; 
+import 'mes_factures_page.dart';
 
 // IMPORT CORRIGÉ
-import '../views/visites/decision_visite_page.dart'; 
+import '../views/visites/decision_visite_page.dart';
 
 class ProfilLocatairePage extends StatefulWidget {
   const ProfilLocatairePage({super.key});
@@ -46,19 +50,19 @@ class ProfilLocatairePage extends StatefulWidget {
 }
 
 class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
-  
   Future<void> _handleRefresh(BuildContext context, String uid) async {
     // Utilisation de .read pour éviter les reconstructions inutiles lors du refresh
     await context.read<UserProfileProvider>().loadUser(uid);
     final contractProv = context.read<ContractProvider>();
     final config = context.read<ConfigService>();
-    
+
     await context.read<WalletProvider>().refreshAll(uid);
     // Appel de la méthode de rafraîchissement des contrats
     await contractProv.listenToLocataireContracts(uid);
-    
+
     if (contractProv.activeContract != null) {
-      await contractProv.checkAndGenerateInvoice(uid, contractProv.activeContract, config);
+      await contractProv.checkAndGenerateInvoice(
+          uid, contractProv.activeContract, config);
     }
   }
 
@@ -67,7 +71,8 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
     final User? currentUserFirebase = FirebaseAuth.instance.currentUser;
 
     if (currentUserFirebase == null) {
-      return const Scaffold(body: Center(child: Text("Authentification requise...")));
+      return const Scaffold(
+          body: Center(child: Text("Authentification requise...")));
     }
 
     return Selector<UserProfileProvider, String>(
@@ -77,14 +82,17 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
         final userData = provider.userData;
 
         if (provider.isLoading || userData == null) {
-          return const Scaffold(body: Center(child: CircularProgressIndicator()));
+          return const Scaffold(
+              body: Center(child: CircularProgressIndicator()));
         }
 
         return Scaffold(
           backgroundColor: Colors.grey[50],
           drawer: const AppDrawer(),
           appBar: AppBar(
-            title: const Text('Tableau de Bord', style: TextStyle(fontWeight: FontWeight.bold, color: Colors.black)),
+            title: const Text('Tableau de Bord',
+                style: TextStyle(
+                    fontWeight: FontWeight.bold, color: Colors.black)),
             backgroundColor: Colors.white,
             elevation: 0,
             iconTheme: const IconThemeData(color: Colors.black),
@@ -93,8 +101,10 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
           body: RefreshIndicator(
             onRefresh: () => _handleRefresh(context, uid),
             child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(parent: BouncingScrollPhysics()),
-              padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10),
+              physics: const AlwaysScrollableScrollPhysics(
+                  parent: BouncingScrollPhysics()),
+              padding:
+                  const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -108,28 +118,37 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
                   ),
 
                   const WalletStatusCard(),
-                  const SizedBox(height: 15),
+                  const SizedBox(height: 12),
+
+                  // NOUVEAU : CARROUSEL MARKETING (masqué s'il n'y a aucune campagne active)
+                  const MarketingCampaignCarousel(
+                    audience: CampaignAudience.locataire,
+                    height: 142,
+                  ),
+                  const SizedBox(height: 14),
+
                   MesCommandesServicesWidget(userId: uid),
                   _buildDecisionBanner(uid),
-                  
+
                   const SizedBox(height: 25),
                   _buildFakeSearchBar(context),
-                  
+
                   const SizedBox(height: 25),
-                  _buildActionGrid(context), 
-                  
+                  _buildActionGrid(context),
+
                   const SizedBox(height: 30),
                   _buildServiceHeader(),
-                  const ServicesCarouselWidget(provenance: 'DASHBOARD_LOCATAIRE'),
+                  const ServicesCarouselWidget(
+                      provenance: 'DASHBOARD_LOCATAIRE'),
 
                   const SizedBox(height: 30),
                   SectionAlertesWidget(userId: uid),
-                  
+
                   const SizedBox(height: 30),
                   _buildRecommandationsHeader(context),
                   const SizedBox(height: 8),
                   SectionRecommandationsWidget(userId: uid),
-                  
+
                   const SizedBox(height: 50),
                 ],
               ),
@@ -156,21 +175,24 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
                 title: "Ma Location",
                 icon: Icons.vpn_key_rounded,
                 color: Colors.orange,
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (context) => const MaLocationPage())),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (context) => const MaLocationPage())),
               ),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: _buildSmallActionCard(
                 context,
-                title: "Gagner ${rewardRate.toStringAsFixed(rewardRate.truncateToDouble() == rewardRate ? 0 : 1)}%", 
+                title:
+                    "Gagner ${rewardRate.toStringAsFixed(rewardRate.truncateToDouble() == rewardRate ? 0 : 1)}%",
                 icon: Icons.card_giftcard_rounded,
                 color: Colors.purple,
                 onTap: () {
                   showDialog(
                     context: context,
                     builder: (context) => Dialog(
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+                      shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(20)),
                       clipBehavior: Clip.antiAlias,
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(maxWidth: 400),
@@ -192,7 +214,8 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
                 title: "Factures",
                 icon: Icons.receipt_long_rounded,
                 color: Colors.blue,
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (context) => const MesFacturesPage())),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (context) => const MesFacturesPage())),
               ),
             ),
             const SizedBox(width: 12),
@@ -202,7 +225,8 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
                 title: "Favoris",
                 icon: Icons.favorite_rounded,
                 color: Colors.pink,
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (context) => const MesFavorisPage())),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (context) => const MesFavorisPage())),
               ),
             ),
           ],
@@ -216,7 +240,8 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
                 title: "Historique",
                 icon: Icons.history_rounded,
                 color: Colors.blueGrey,
-                onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (context) => const HistoriqueLocatairePage())),
+                onTap: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (context) => const HistoriqueLocatairePage())),
               ),
             ),
             const SizedBox(width: 12),
@@ -258,42 +283,46 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
           final data = doc.data() as Map<String, dynamic>;
           final status = data[FactureFields.paymentStatus];
           final etape = data[FactureFields.etapeDossier];
-          final hasConfirm = data.containsKey(FactureFields.confirmationLocataire);
-          
-          return status == FactureFields.statusPaid && 
-                 etape == FactureFields.etapeVisiteTerminee && 
-                 !hasConfirm; 
+          final hasConfirm =
+              data.containsKey(FactureFields.confirmationLocataire);
+
+          return status == FactureFields.statusPaid &&
+              etape == FactureFields.etapeVisiteTerminee &&
+              !hasConfirm;
         }).toList();
 
         if (docs.isEmpty) return const SizedBox.shrink();
 
         final factureDoc = docs.first;
         final data = factureDoc.data() as Map<String, dynamic>;
-        final String propertyRef = data[FactureFields.refMaison] ?? data['houseId'] ?? "N/A";
+        final String propertyRef =
+            data[FactureFields.refMaison] ?? data['houseId'] ?? "N/A";
 
         return Container(
           margin: const EdgeInsets.only(top: 20),
           padding: const EdgeInsets.all(15),
           decoration: BoxDecoration(
-            color: Colors.orange.shade50, 
-            borderRadius: BorderRadius.circular(15), 
+            color: Colors.orange.shade50,
+            borderRadius: BorderRadius.circular(15),
             border: Border.all(color: Colors.orange.shade200),
           ),
           child: Row(
             children: [
-              const Icon(Icons.fact_check_rounded, color: Colors.orange, size: 30),
+              const Icon(Icons.fact_check_rounded,
+                  color: Colors.orange, size: 30),
               const SizedBox(width: 15),
               Expanded(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start, 
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     const Text(
-                      "Visite effectuée ?", 
-                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-                    ), 
+                      "Visite effectuée ?",
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                    ),
                     const SizedBox(height: 4),
                     Text(
-                      "Donnez votre verdict pour la propriété Réf: $propertyRef afin de débloquer vos clés.", 
+                      "Donnez votre verdict pour la propriété Réf: $propertyRef afin de débloquer vos clés.",
                       style: TextStyle(color: Colors.grey[700], fontSize: 13),
                     ),
                   ],
@@ -302,18 +331,19 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
               const SizedBox(width: 8),
               ElevatedButton(
                 onPressed: () => Navigator.push(
-                  context, 
+                  context,
                   MaterialPageRoute(
                     builder: (context) => DecisionVisitePage(
-                      factureId: factureDoc.id, 
+                      factureId: factureDoc.id,
                       propertyRef: propertyRef,
                     ),
                   ),
                 ),
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.orange, 
-                  foregroundColor: Colors.white, 
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                  backgroundColor: Colors.orange,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(10)),
                 ),
                 child: const Text("Répondre"),
               ),
@@ -330,14 +360,10 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            "Nos services d'accompagnement", 
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)
-          ),
-          Text(
-            "Besoin d'aide ou d'un service pour votre logement ?", 
-            style: TextStyle(color: Colors.grey, fontSize: 13)
-          ),
+          Text("Nos services d'accompagnement",
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          Text("Besoin d'aide ou d'un service pour votre logement ?",
+              style: TextStyle(color: Colors.grey, fontSize: 13)),
         ],
       ),
     );
@@ -347,16 +373,23 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        const Text("Pour vous", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        const Text("Pour vous",
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
         TextButton(
-          onPressed: () => Navigator.of(context).push(MaterialPageRoute(builder: (context) => const MaisonsPublieesPage())),
-          child: const Text("Voir tout", style: TextStyle(fontWeight: FontWeight.bold)),
+          onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+              builder: (context) => const MaisonsPublieesPage())),
+          child: const Text("Voir tout",
+              style: TextStyle(fontWeight: FontWeight.bold)),
         ),
       ],
     );
   }
 
-  Widget _buildSmallActionCard(BuildContext context, {required String title, required IconData icon, required Color color, required VoidCallback onTap}) {
+  Widget _buildSmallActionCard(BuildContext context,
+      {required String title,
+      required IconData icon,
+      required Color color,
+      required VoidCallback onTap}) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
@@ -365,13 +398,21 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
         decoration: BoxDecoration(
           color: Colors.white,
           borderRadius: BorderRadius.circular(20),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.03), blurRadius: 10, offset: const Offset(0, 4))],
+          boxShadow: [
+            BoxShadow(
+                color: Colors.black.withOpacity(0.03),
+                blurRadius: 10,
+                offset: const Offset(0, 4))
+          ],
         ),
         child: Column(
           children: [
             Icon(icon, size: 28, color: color),
             const SizedBox(height: 8),
-            Text(title, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600), textAlign: TextAlign.center),
+            Text(title,
+                style:
+                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+                textAlign: TextAlign.center),
           ],
         ),
       ),
@@ -380,18 +421,42 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
 
   Widget _buildFakeSearchBar(BuildContext context) {
     return GestureDetector(
-      onTap: () => Navigator.of(context).push(MaterialPageRoute(builder: (context) => const MaisonsPublieesPage())),
+      onTap: () => Navigator.of(context).push(
+          MaterialPageRoute(builder: (context) => const MaisonsPublieesPage())),
       child: Container(
         height: 65,
         padding: const EdgeInsets.symmetric(horizontal: 20),
-        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(40), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.08), blurRadius: 15, offset: const Offset(0, 5))], border: Border.all(color: Colors.grey.shade100)),
+        decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(40),
+            boxShadow: [
+              BoxShadow(
+                  color: Colors.black.withOpacity(0.08),
+                  blurRadius: 15,
+                  offset: const Offset(0, 5))
+            ],
+            border: Border.all(color: Colors.grey.shade100)),
         child: Row(
           children: [
             const Icon(Icons.search, color: Colors.pink, size: 28),
             const SizedBox(width: 15),
-            const Column(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [Text("Où voulez-vous loger ?", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)), Text("Province • Ville • Commune • Budget", style: TextStyle(color: Colors.grey, fontSize: 12))]),
+            const Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text("Où voulez-vous loger ?",
+                      style:
+                          TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
+                  Text("Province • Ville • Commune • Budget",
+                      style: TextStyle(color: Colors.grey, fontSize: 12))
+                ]),
             const Spacer(),
-            Container(padding: const EdgeInsets.all(8), decoration: BoxDecoration(shape: BoxShape.circle, border: Border.all(color: Colors.grey.shade300)), child: const Icon(Icons.tune, size: 20, color: Colors.black54)),
+            Container(
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: Colors.grey.shade300)),
+                child: const Icon(Icons.tune, size: 20, color: Colors.black54)),
           ],
         ),
       ),
