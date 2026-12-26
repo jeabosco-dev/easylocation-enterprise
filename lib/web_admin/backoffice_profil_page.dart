@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
+import 'package:go_router/go_router.dart';
 import 'dart:io';
 import 'package:flutter/foundation.dart' show kIsWeb;
 
@@ -27,36 +29,34 @@ class _BackofficeProfilPageState extends State<BackofficeProfilPage> with Valida
   final _storage = FirebaseStorage.instance;
   final _picker = ImagePicker();
 
-  late TextEditingController _nomCtrl, _postnomCtrl, _prenomCtrl, _emailCtrl, 
-                             _telephoneCtrl, _numeroCtrl, _avenueCtrl, 
+  late TextEditingController _nomCtrl, _postnomCtrl, _prenomCtrl, _emailCtrl,
+                             _telephoneCtrl, _numeroCtrl, _avenueCtrl,
                              _quartierCtrl, _communeCtrl;
 
   bool _isSaving = false;
   String? _imageUrl;
-  // Suppression de la référence à UserRoles.ccv
-  String _userRole = 'AGENT'; 
-  String _userDirection = AppDepartments.operations; 
+  String _userRole = 'AGENT';
+  String _userDirection = AppDepartments.operations;
 
   @override
   void initState() {
     super.initState();
     final user = Provider.of<UserProfileProvider>(context, listen: false).userData;
-    
+
     _nomCtrl = TextEditingController(text: user?.nom);
     _postnomCtrl = TextEditingController(text: user?.postnom);
     _prenomCtrl = TextEditingController(text: user?.prenom);
     _emailCtrl = TextEditingController(text: user?.email_professionnel ?? user?.email);
-    
+
     final adresse = user?.adresse_complete;
     _numeroCtrl = TextEditingController(text: adresse?['numero'] ?? user?.numeroMaison);
     _avenueCtrl = TextEditingController(text: adresse?['avenue'] ?? user?.avenue);
     _quartierCtrl = TextEditingController(text: adresse?['quartier'] ?? user?.quartier);
     _communeCtrl = TextEditingController(text: adresse?['commune'] ?? user?.commune);
-    
+
     _imageUrl = user?.imageUrl;
     _telephoneCtrl = TextEditingController(text: user?.telephone);
-    
-    // Récupération directe sans dépendre d'une constante supprimée
+
     _userRole = user?.activeRole ?? 'AGENT';
     _userDirection = user?.direction ?? AppDepartments.operations;
   }
@@ -91,14 +91,14 @@ class _BackofficeProfilPageState extends State<BackofficeProfilPage> with Valida
       final uid = provider.userData!.uid;
       final String timestamp = DateTime.now().millisecondsSinceEpoch.toString();
       Reference ref = _storage.ref().child('profils').child('${uid}_$timestamp.jpg');
-      
+
       if (kIsWeb) {
         final bytes = await pickedFile.readAsBytes();
         await ref.putData(bytes, SettableMetadata(contentType: 'image/jpeg'));
       } else {
         await ref.putFile(File(pickedFile.path));
       }
-      
+
       final url = await ref.getDownloadURL();
       setState(() => _imageUrl = url);
       _showSnackBar("Image chargée. N'oubliez pas de sauvegarder les modifications.", Colors.blue);
@@ -118,7 +118,7 @@ class _BackofficeProfilPageState extends State<BackofficeProfilPage> with Valida
 
     try {
       final uid = provider.userData!.uid;
-      
+
       final Map<String, dynamic> updates = {
         'nom': _nomCtrl.text.trim().toUpperCase(),
         'postnom': _postnomCtrl.text.trim(),
@@ -126,17 +126,15 @@ class _BackofficeProfilPageState extends State<BackofficeProfilPage> with Valida
         'email_professionnel': _emailCtrl.text.trim(),
         'telephone': _telephoneCtrl.text.trim(),
         'imageUrl': _imageUrl ?? '',
-        
         'adresse_complete': {
           'numero': _numeroCtrl.text.trim(),
           'avenue': _avenueCtrl.text.trim(),
           'quartier': _quartierCtrl.text.trim(),
           'commune': _communeCtrl.text.trim(),
-          'ville': AppLocations.defaultCity.toLowerCase(),    
-          'province': 'Sud-Kivu', 
-          'pays': 'RDC',         
+          'ville': AppLocations.defaultCity.toLowerCase(),
+          'province': 'Sud-Kivu',
+          'pays': 'RDC',
         },
-
         'numeroMaison': _numeroCtrl.text.trim(),
         'avenue': _avenueCtrl.text.trim(),
         'quartier': _quartierCtrl.text.trim(),
@@ -154,11 +152,38 @@ class _BackofficeProfilPageState extends State<BackofficeProfilPage> with Valida
     }
   }
 
+  Widget _buildMfaStatusBadge() {
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) return const SizedBox.shrink();
+
+    return FutureBuilder<List<MultiFactorInfo>>(
+      future: user.multiFactor.getEnrolledFactors(),
+      builder: (context, snapshot) {
+        if (snapshot.connectionState == ConnectionState.waiting) {
+          return const SizedBox(
+            height: 18,
+            width: 18,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          );
+        }
+
+        final factors = snapshot.data ?? const <MultiFactorInfo>[];
+        final bool isEnabled = factors.isNotEmpty;
+
+        return _buildBadgeAdministrative(
+          "SÉCURITÉ 2FA (TOTP)",
+          isEnabled ? "Activée (${factors.length} facteur)" : "Non activée",
+          isEnabled ? Colors.green : Colors.red,
+        );
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
       backgroundColor: Colors.grey.shade50,
-      body: _isSaving 
+      body: _isSaving
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
               padding: const EdgeInsets.all(32),
@@ -173,7 +198,7 @@ class _BackofficeProfilPageState extends State<BackofficeProfilPage> with Valida
                     ),
                     const Text("Visualisez vos privilèges d'accès et gérez vos informations professionnelles."),
                     const SizedBox(height: 30),
-                    
+
                     Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -198,7 +223,9 @@ class _BackofficeProfilPageState extends State<BackofficeProfilPage> with Valida
                                   _buildBadgeAdministrative("RÔLE SYSTEME", _userRole.toUpperCase(), Colors.blue),
                                   const SizedBox(height: 12),
                                   _buildBadgeAdministrative("DÉPARTEMENT / POLE", AppDepartments.getLabel(_userDirection), Colors.orange),
-                                  
+                                  const SizedBox(height: 12),
+                                  _buildMfaStatusBadge(),
+
                                   const SizedBox(height: 24),
                                   const Divider(),
                                   const SizedBox(height: 12),
@@ -216,13 +243,28 @@ class _BackofficeProfilPageState extends State<BackofficeProfilPage> with Valida
                                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                                     ),
                                   ),
+                                  const SizedBox(height: 12),
+                                  OutlinedButton.icon(
+                                    onPressed: () => context.go('/admin/mfa-enroll'),
+                                    icon: const Icon(Icons.verified_user_outlined, size: 18),
+                                    label: const Text(
+                                      "ACTIVER / GÉRER LA 2FA (TOTP)",
+                                      style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold),
+                                    ),
+                                    style: OutlinedButton.styleFrom(
+                                      foregroundColor: const Color(0xFF1E5D8F),
+                                      side: const BorderSide(color: Color(0xFF1E5D8F)),
+                                      minimumSize: const Size(double.infinity, 45),
+                                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+                                    ),
+                                  ),
                                 ],
                               ),
                             ),
                           ),
                         ),
                         const SizedBox(width: 32),
-                        
+
                         // --- FORMULAIRE DES DONNÉES DE PROFIL (DROITE) ---
                         Expanded(
                           flex: 2,
@@ -251,7 +293,7 @@ class _BackofficeProfilPageState extends State<BackofficeProfilPage> with Valida
                                     ],
                                   ),
                                   _buildInputField(_emailCtrl, "E-mail Professionnel", Icons.email, isRequired: true),
-                                  
+
                                   const Padding(
                                     padding: EdgeInsets.symmetric(vertical: 16),
                                     child: Divider(),
@@ -378,11 +420,11 @@ class _BackofficeProfilPageState extends State<BackofficeProfilPage> with Valida
   void _showSnackBar(String msg, Color color) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(msg), 
-        backgroundColor: color, 
-        behavior: SnackBarBehavior.floating, 
-        width: 420
-      )
+        content: Text(msg),
+        backgroundColor: color,
+        behavior: SnackBarBehavior.floating,
+        width: 420,
+      ),
     );
   }
 }

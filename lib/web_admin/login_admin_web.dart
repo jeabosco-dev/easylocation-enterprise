@@ -3,14 +3,15 @@
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart'; 
+import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
-import 'package:provider/provider.dart'; // ✅ AJOUTÉ pour la gestion du Provider
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 // ✅ ALIGNEMENT : Importation des constantes officielles pour la validation RBAC
 import 'package:easylocation_mvp/constants/all_constants.dart';
-import '../providers/user_profile_provider.dart'; 
+import '../providers/user_profile_provider.dart';
+import 'mfa_session_holder.dart';
 
 class LoginAdminWeb extends StatefulWidget {
   const LoginAdminWeb({super.key});
@@ -29,7 +30,15 @@ class _LoginAdminWebState extends State<LoginAdminWeb> {
   @override
   void initState() {
     super.initState();
+    MfaSessionHolder.instance.clear();
     _loadSavedEmail();
+  }
+
+  @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
   }
 
   Future<void> _loadSavedEmail() async {
@@ -54,11 +63,11 @@ class _LoginAdminWebState extends State<LoginAdminWeb> {
 
   Future<void> _connexionAdmin() async {
     if (_isLoading) return;
-    
-    final emailProInput = _emailController.text.trim();
+
+    final emailInput = _emailController.text.trim();
     final passwordInput = _passwordController.text.trim();
 
-    if (emailProInput.isEmpty || passwordInput.isEmpty) {
+    if (emailInput.isEmpty || passwordInput.isEmpty) {
       _showSnackBar("Veuillez remplir tous les champs", Colors.orange);
       return;
     }
@@ -66,124 +75,109 @@ class _LoginAdminWebState extends State<LoginAdminWeb> {
     setState(() => _isLoading = true);
 
     try {
-      debugPrint("🔍 [LOGIN] Étape 1 : Vérification des droits d'accès dans Firestore...");
-      
-      // 1. RECHERCHE DE L'AGENT PAR SON EMAIL PROFESSIONNEL DANS FIRESTORE
-      final userQuery = await FirebaseFirestore.instance
+      debugPrint("🔑 [LOGIN] Étape 1 : Connexion Firebase Auth...");
+
+      // 1. Authentification EXCLUSIVE via Firebase Auth (aucun mot de passe lu dans Firestore)
+      final UserCredential userCredential =
+          await FirebaseAuth.instance.signInWithEmailAndPassword(
+        email: emailInput,
+        password: passwordInput,
+      );
+
+      final String uid = userCredential.user!.uid;
+
+      debugPrint("🔍 [LOGIN] Étape 2 : Lecture du profil par UID ($uid)...");
+
+      // 2. Lecture directe du document utilisateur par UID dans Firestore
+      final DocumentSnapshot adminDoc = await FirebaseFirestore.instance
           .collection(FirestoreCollections.utilisateurs)
-          .where('email_professionnel', isEqualTo: emailProInput)
-          .limit(1)
+          .doc(uid)
           .get();
 
       if (!mounted) return;
 
-      if (userQuery.docs.isNotEmpty) {
-        final userDoc = userQuery.docs.first;
-        final data = userDoc.data();
-        
-        final String savedPassword = data[UserFields.passwordBackoffice] ?? '';
-        final String statut = data['statut'] ?? 'actif'; 
-        final String role = data[UserFields.role] ?? 'locataire';
-        final String direction = data[UserFields.direction] ?? 'AUCUNE';
-        final String prenom = data['prenom'] ?? 'Admin';
+      if (!adminDoc.exists) {
+        MfaSessionHolder.instance.clear();
+        await FirebaseAuth.instance.signOut();
+        _showSnackBar("Accès refusé : Fiche utilisateur introuvable.", Colors.red);
+        return;
+      }
 
-        // Vérification du mot de passe stocké dans Firestore
-        if (savedPassword != passwordInput) {
-          _showSnackBar("Mot de passe incorrect.", Colors.red);
-          setState(() => _isLoading = false);
-          return;
-        }
+      final data = adminDoc.data() as Map<String, dynamic>;
+      final String statut = (data['statut'] ?? 'inactif').toString();
+      final bool isBlocked = data['isBlocked'] == true;
+      final String role = (data[UserFields.role] ?? 'locataire').toString();
+      final String direction = (data[UserFields.direction] ?? 'AUCUNE').toString();
+      final String prenom = (data['prenom'] ?? 'Admin').toString();
 
-        // Vérification du statut de sécurité
-        if (statut != 'actif') {
-          _showSnackBar("ACCÈS REFUSÉ : Votre compte est actuellement $statut.", Colors.red.shade900);
-          setState(() => _isLoading = false);
-          return;
-        }
+      // Vérification du statut et du blocage
+      if (statut != 'actif' || isBlocked) {
+        MfaSessionHolder.instance.clear();
+        await FirebaseAuth.instance.signOut();
+        _showSnackBar(
+          "ACCÈS REFUSÉ : Votre compte est actuellement $statut.",
+          Colors.red.shade900,
+        );
+        return;
+      }
 
-        // Vérification des habilitations managériales et administratives strictes
-        if (_hasAdministrativeAccess(role, direction)) {
-          debugPrint("🔑 [LOGIN] Étape 2 : Structure validée ($direction | $role). Connexion Firebase Auth...");
-          
-          try {
-            await FirebaseAuth.instance.signInWithEmailAndPassword(
-              email: emailProInput,
-              password: passwordInput,
-            );
-            debugPrint("✅ [LOGIN] Session Firebase Auth ouverte avec succès.");
-          } catch (authError) {
-            debugPrint("❌ [LOGIN] Erreur Firebase Auth : $authError");
-            _showSnackBar("Erreur d'authentification système. Contactez la Direction Technique.", Colors.red);
-            setState(() => _isLoading = false);
-            return;
-          }
+      // Vérification des habilitations administratives
+      if (!_hasAdministrativeAccess(role, direction)) {
+        MfaSessionHolder.instance.clear();
+        await FirebaseAuth.instance.signOut();
+        _showSnackBar(
+          "Accès refusé : Droits administratifs et direction de pôle insuffisants.",
+          Colors.red,
+        );
+        return;
+      }
 
-          // Sauvegarde locale de l'e-mail si "Se souvenir de moi" est coché
-          final prefs = await SharedPreferences.getInstance();
-          if (_rememberMe) {
-            await prefs.setString('remembered_admin_email', emailProInput);
-          } else {
-            await prefs.remove('remembered_admin_email');
-          }
-
-          // 🚨 MODIFICATION ICI : Chargement du profil dans le Provider avant la navigation
-          if (mounted) {
-            final userProvider = Provider.of<UserProfileProvider>(context, listen: false);
-            // On récupère le UID que Firebase vient d'authentifier
-            final String uid = FirebaseAuth.instance.currentUser!.uid;
-            // On force le chargement des données depuis Firestore vers le Provider
-            await userProvider.loadUser(uid); 
-
-            _showSnackBar("Accès autorisé. Bienvenue au Hub, $prenom.", Colors.green);
-            context.go('/dashboard'); 
-          }
-        } else {
-          _showSnackBar("Accès refusé : Droits administratifs et direction de pôle insuffisants.", Colors.red);
-        }
+      // 3. Sauvegarde locale de l'e-mail si "Se souvenir de moi" est coché
+      final prefs = await SharedPreferences.getInstance();
+      if (_rememberMe) {
+        await prefs.setString('remembered_admin_email', emailInput);
       } else {
-        // Option de repli historique : Tentative de connexion directe si configuration via e-mail racine
-        debugPrint("⚠️ [LOGIN] Aucun email professionnel trouvé. Tentative via authentification directe.");
-        try {
-          UserCredential userCredential = await FirebaseAuth.instance.signInWithEmailAndPassword(
-            email: emailProInput,
-            password: passwordInput,
-          );
-          
-          DocumentSnapshot adminDoc = await FirebaseFirestore.instance
-              .collection(FirestoreCollections.utilisateurs) 
-              .doc(userCredential.user!.uid)
-              .get();
+        await prefs.remove('remembered_admin_email');
+      }
 
-          if (adminDoc.exists) {
-            final adminData = adminDoc.data() as Map<String, dynamic>;
-            final String role = adminData[UserFields.role] ?? 'locataire';
-            final String direction = adminData[UserFields.direction] ?? 'AUCUNE';
-            final String prenom = adminData['prenom'] ?? 'Admin';
+      // Connexion réussie sans MFA en attente : nettoyage du holder temporaire
+      MfaSessionHolder.instance.clear();
 
-            if (_hasAdministrativeAccess(role, direction)) {
-              // 🚨 MODIFICATION ICI : Chargement du profil également dans le flux alternatif
-              if (mounted) {
-                final userProvider = Provider.of<UserProfileProvider>(context, listen: false);
-                await userProvider.loadUser(userCredential.user!.uid);
-                
-                _showSnackBar("Accès autorisé. Bienvenue au Hub, $prenom.", Colors.green);
-                context.go('/dashboard');
-              }
-            } else {
-              await FirebaseAuth.instance.signOut();
-              _showSnackBar("Accès refusé : Profil non répertorié dans les directions exécutives.", Colors.red);
-            }
-          } else {
-            await FirebaseAuth.instance.signOut();
-            _showSnackBar("Accès refusé : Fiche utilisateur introuvable.", Colors.red);
-          }
-        } catch (_) {
-          _showSnackBar("Identifiants professionnels ou profil introuvable.", Colors.red);
-        }
+      // 4. Chargement du profil dans le Provider avant la navigation
+      if (mounted) {
+        final userProvider =
+            Provider.of<UserProfileProvider>(context, listen: false);
+        await userProvider.loadUser(uid);
+
+        if (!mounted) return;
+        _showSnackBar("Accès autorisé. Bienvenue au Hub, $prenom.", Colors.green);
+        context.go('/dashboard');
+      }
+    } on FirebaseAuthMultiFactorException catch (e) {
+      debugPrint("🔐 [LOGIN] MFA requis : $e");
+      MfaSessionHolder.instance.pendingResolver = e.resolver;
+      MfaSessionHolder.instance.pendingEmail = emailInput;
+      if (mounted) {
+        context.go('/admin/mfa-verify');
+      }
+    } on FirebaseAuthException catch (e) {
+      debugPrint("❌ [LOGIN] FirebaseAuthException : ${e.code}");
+      MfaSessionHolder.instance.clear();
+      if (mounted) {
+        _showSnackBar(
+          "Identifiants incorrects ou compte introuvable.",
+          Colors.red,
+        );
       }
     } catch (e) {
       debugPrint("❌ [LOGIN] Erreur critique : $e");
-      if (mounted) _showSnackBar("Une erreur inattendue est survenue au niveau de la passerelle.", Colors.red);
+      MfaSessionHolder.instance.clear();
+      if (mounted) {
+        _showSnackBar(
+          "Une erreur inattendue est survenue au niveau de la passerelle.",
+          Colors.red,
+        );
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -192,8 +186,8 @@ class _LoginAdminWebState extends State<LoginAdminWeb> {
   void _showSnackBar(String message, Color color) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(message, style: const TextStyle(fontWeight: FontWeight.bold)), 
-        backgroundColor: color, 
+        content: Text(message, style: const TextStyle(fontWeight: FontWeight.bold)),
+        backgroundColor: color,
         behavior: SnackBarBehavior.floating,
         margin: const EdgeInsets.symmetric(horizontal: 50, vertical: 20),
         duration: const Duration(seconds: 5),
@@ -214,7 +208,7 @@ class _LoginAdminWebState extends State<LoginAdminWeb> {
             children: [
               Container(
                 width: 350,
-                color: const Color(0xFF1E293B), 
+                color: const Color(0xFF1E293B),
                 child: Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -239,13 +233,16 @@ class _LoginAdminWebState extends State<LoginAdminWeb> {
                       ),
                       child: const Text(
                         "ADMIN SECURE ACCESS",
-                        style: TextStyle(color: Colors.white70, fontSize: 10, letterSpacing: 1),
+                        style: TextStyle(
+                          color: Colors.white70,
+                          fontSize: 10,
+                          letterSpacing: 1,
+                        ),
                       ),
                     ),
                   ],
                 ),
               ),
-              
               Expanded(
                 child: Container(
                   color: Colors.white,
@@ -260,7 +257,11 @@ class _LoginAdminWebState extends State<LoginAdminWeb> {
                           children: [
                             const Text(
                               "Identification",
-                              style: TextStyle(fontSize: 32, fontWeight: FontWeight.bold, color: Color(0xFF1E293B)),
+                              style: TextStyle(
+                                fontSize: 32,
+                                fontWeight: FontWeight.bold,
+                                color: Color(0xFF1E293B),
+                              ),
                             ),
                             const SizedBox(height: 10),
                             const Text(
@@ -268,46 +269,45 @@ class _LoginAdminWebState extends State<LoginAdminWeb> {
                               style: TextStyle(color: Colors.grey, fontSize: 16),
                             ),
                             const SizedBox(height: 40),
-                            
                             _buildTextField(
                               controller: _emailController,
                               label: "Email Professionnel",
                               icon: Icons.alternate_email,
                             ),
                             const SizedBox(height: 25),
-                            
                             _buildTextField(
                               controller: _passwordController,
                               label: "Mot de passe",
                               icon: Icons.key_outlined,
                               isPassword: true,
                             ),
-
                             const SizedBox(height: 15),
-
                             Row(
                               children: [
                                 SizedBox(
-                                  height: 24, width: 24,
+                                  height: 24,
+                                  width: 24,
                                   child: Checkbox(
                                     value: _rememberMe,
                                     activeColor: const Color(0xFF1E293B),
-                                    onChanged: (val) => setState(() => _rememberMe = val ?? false),
+                                    onChanged: (val) =>
+                                        setState(() => _rememberMe = val ?? false),
                                   ),
                                 ),
                                 const SizedBox(width: 8),
                                 const Expanded(
                                   child: Text(
-                                    "Se souvenir de l'adresse email", 
-                                    style: TextStyle(color: Colors.blueGrey, fontSize: 13),
+                                    "Se souvenir de l'adresse email",
+                                    style: TextStyle(
+                                      color: Colors.blueGrey,
+                                      fontSize: 13,
+                                    ),
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                               ],
                             ),
-                            
                             const SizedBox(height: 35),
-                            
                             SizedBox(
                               width: double.infinity,
                               height: 55,
@@ -316,16 +316,24 @@ class _LoginAdminWebState extends State<LoginAdminWeb> {
                                 style: ElevatedButton.styleFrom(
                                   backgroundColor: const Color(0xFF1E293B),
                                   foregroundColor: Colors.white,
-                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
                                   elevation: 0,
                                 ),
                                 child: _isLoading
                                     ? const SizedBox(
-                                        height: 20, 
-                                        width: 20, 
-                                        child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2)
+                                        height: 20,
+                                        width: 20,
+                                        child: CircularProgressIndicator(
+                                          color: Colors.white,
+                                          strokeWidth: 2,
+                                        ),
                                       )
-                                    : const Text("SE CONNECTER", style: TextStyle(fontWeight: FontWeight.bold)),
+                                    : const Text(
+                                        "SE CONNECTER",
+                                        style: TextStyle(fontWeight: FontWeight.bold),
+                                      ),
                               ),
                             ),
                           ],
@@ -351,23 +359,39 @@ class _LoginAdminWebState extends State<LoginAdminWeb> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(label.toUpperCase(), style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.blueGrey)),
+        Text(
+          label.toUpperCase(),
+          style: const TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.bold,
+            color: Colors.blueGrey,
+          ),
+        ),
         const SizedBox(height: 8),
         TextField(
           controller: controller,
           obscureText: isPassword ? _obscurePassword : false,
-          onSubmitted: (_) => _connexionAdmin(), 
+          onSubmitted: (_) => _connexionAdmin(),
           decoration: InputDecoration(
             prefixIcon: Icon(icon, color: const Color(0xFF1E293B), size: 20),
-            suffixIcon: isPassword 
-              ? IconButton(
-                  icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility, size: 20),
-                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
-                )
-              : null,
+            suffixIcon: isPassword
+                ? IconButton(
+                    icon: Icon(
+                      _obscurePassword
+                          ? Icons.visibility_off
+                          : Icons.visibility,
+                      size: 20,
+                    ),
+                    onPressed: () =>
+                        setState(() => _obscurePassword = !_obscurePassword),
+                  )
+                : null,
             filled: true,
             fillColor: Colors.grey.shade50,
-            border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+            border: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(12),
+              borderSide: BorderSide.none,
+            ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(12),
               borderSide: BorderSide(color: Colors.grey.shade200),

@@ -30,6 +30,9 @@ import 'package:easylocation_mvp/screens/upsell_selection_page.dart';
 // Web admin & public
 import 'package:easylocation_mvp/web_admin/login_admin_web.dart';
 import 'package:easylocation_mvp/web_admin/admin_main_shell.dart';
+import 'package:easylocation_mvp/web_admin/mfa_session_holder.dart';
+import 'package:easylocation_mvp/web_admin/mfa_verify_web.dart';
+import 'package:easylocation_mvp/web_admin/mfa_enroll_web.dart';
 import 'package:easylocation_mvp/web_public/property_share_page.dart';
 import 'package:easylocation_mvp/web_public/referral_share_page.dart';
 
@@ -43,13 +46,24 @@ class AppRoutes {
       ),
     ],
     redirect: (context, state) {
-      if (state.matchedLocation.startsWith('/propriete') ||
-          state.matchedLocation.startsWith('/referral')) {
+      final String location = state.matchedLocation;
+
+      if (location.startsWith('/propriete') ||
+          location.startsWith('/referral')) {
         return null;
       }
 
-      final bool loggedIn = FirebaseAuth.instance.currentUser != null;
-      final bool isLoggingIn = state.matchedLocation == '/';
+      final User? currentUser = FirebaseAuth.instance.currentUser;
+      final bool loggedIn = currentUser != null;
+      final bool hasPendingMfa =
+          MfaSessionHolder.instance.pendingResolver != null;
+      final bool isLoggingIn = location == '/';
+      final bool isVerifyingMfa = location == '/admin/mfa-verify';
+      final bool isEnrollingMfa = location == '/admin/mfa-enroll';
+
+      if (isVerifyingMfa) {
+        return hasPendingMfa ? null : '/';
+      }
 
       if (!loggedIn && !isLoggingIn) {
         return '/';
@@ -59,12 +73,24 @@ class AppRoutes {
         return '/dashboard';
       }
 
+      if (isEnrollingMfa && !loggedIn) {
+        return '/';
+      }
+
       return null;
     },
     routes: [
       GoRoute(
         path: '/',
         builder: (context, state) => const LoginAdminWeb(),
+      ),
+      GoRoute(
+        path: '/admin/mfa-verify',
+        builder: (context, state) => const MfaVerifyWeb(),
+      ),
+      GoRoute(
+        path: '/admin/mfa-enroll',
+        builder: (context, state) => const MfaEnrollWeb(),
       ),
       GoRoute(
         path: '/dashboard',
@@ -178,7 +204,8 @@ class AppRoutes {
       GoRoute(
         path: '/details-maison',
         builder: (context, state) {
-          final String propertyId = state.uri.queryParameters['id'] ?? '';
+          final Object? args = ModalRoute.of(context)?.settings.arguments;
+          final String propertyId = args is String ? args : '';
           return DetailsProprietePage(
             propertiesIds: [propertyId],
             initialIndex: 0,
