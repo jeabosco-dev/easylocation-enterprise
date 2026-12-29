@@ -32,11 +32,16 @@ class FacturePriceTable extends StatelessWidget {
     String promoLabel = "Remise Promo";
     if (promoAppliquee != null) {
       if (promoAppliquee!.type == PromoType.pourcentage) {
-        promoLabel = "Remise ${promoAppliquee!.code} (-${promoAppliquee!.valeur.toStringAsFixed(0)}%)";
+        promoLabel =
+            "Remise ${promoAppliquee!.code} (-${promoAppliquee!.valeur.toStringAsFixed(0)}%)";
       } else {
         promoLabel = "Remise ${promoAppliquee!.code}";
       }
     }
+
+    final bool avanceActive = !isService && facture.avanceBailleurActive;
+    final double avanceBailleurUSD =
+        facture.avanceBailleurUSD > 0 ? facture.avanceBailleurUSD : facture.commissionBailleurUSD;
 
     return Container(
       clipBehavior: Clip.antiAlias,
@@ -48,7 +53,7 @@ class FacturePriceTable extends StatelessWidget {
           BoxShadow(
             color: Colors.black.withOpacity(0.05),
             blurRadius: 10,
-          )
+          ),
         ],
       ),
       child: Column(
@@ -56,21 +61,30 @@ class FacturePriceTable extends StatelessWidget {
           if (isService) ...[
             // --- AFFICHAGE SERVICE ANNEXE ---
             _buildPriceRow(
-              "Prestation : ${facture.nomOffre}", 
-              facture.loyer ?? 0.0,
+              "Prestation : ${facture.nomOffre}",
+              facture.loyer,
             ),
           ] else ...[
             // --- AFFICHAGE LOCATION IMMOBILIÈRE ---
             _buildPriceRow(
-              "Frais de Service (${facture.comLocatairePercent.toStringAsFixed(0)}% du 1er mois)", 
-              facture.commissionLocataireUSD
+              "Frais de Service (${facture.comLocatairePercent.toStringAsFixed(0)}% du 1er mois)",
+              facture.commissionLocataireUSD,
             ),
-            _buildPriceRow(
-              "Avance sur Garantie Locative (${facture.comBailleurPercent.toStringAsFixed(0)}%)", 
-              facture.commissionBailleurUSD
-            ),
+            if (avanceActive && facture.remiseLocataireUSD > 0)
+              _buildPriceRow(
+                facture.tauxRemiseLocatairePct > 0
+                    ? "Remise avance (-${facture.tauxRemiseLocatairePct.toStringAsFixed(0)}%)"
+                    : "Remise avance",
+                -facture.remiseLocataireUSD,
+                customColor: Colors.green.shade700,
+              ),
+            if (avanceActive)
+              _buildPriceRow(
+                "Avance sur Garantie Locative (${facture.comBailleurPercent.toStringAsFixed(0)}%)",
+                avanceBailleurUSD,
+              ),
           ],
-          
+
           // Remise Promo si appliquée
           if (montantRemise > 0)
             _buildPriceRow(
@@ -111,12 +125,12 @@ class FacturePriceTable extends StatelessWidget {
     String? customTotalDisplay,
     Color? customColor,
   }) {
-    double montantAffiche = (deviseSelectionnee == "USD") 
-        ? prixUSD 
+    final double montantAffiche = (deviseSelectionnee == "USD")
+        ? prixUSD
         : (prixUSD * facture.tauxApplique);
 
-    String symbole = (deviseSelectionnee == "USD") ? "\$ " : "FC ";
-    
+    final String symbole = (deviseSelectionnee == "USD") ? "\$ " : "FC ";
+
     return Container(
       padding: const EdgeInsets.all(15),
       decoration: BoxDecoration(
@@ -155,7 +169,7 @@ class FacturePriceTable extends StatelessWidget {
               color: isTotal ? Colors.white : (customColor ?? Colors.black),
               fontSize: isTotal ? 18 : 14,
             ),
-          )
+          ),
         ],
       ),
     );

@@ -25,6 +25,11 @@ class AuthService {
   final UserService _userService = UserService();
   final GoalTrackingService _goalService = GoalTrackingService();
 
+  static bool isMfaFirstFactorError(String? code) {
+    return code == 'unsupported-first-factor' ||
+        code == 'multi-factor-info-required';
+  }
+
   Future<void> linkEmailToPhoneAccount({
     required String email,
     required String password,
@@ -90,7 +95,37 @@ class AuthService {
             await _auth.signInWithPhoneNumber(phoneNumber);
         // On déclenche codeSent avec le verificationId généré pour naviguer vers VerificationOtpPage
         codeSent(confirmationResult.verificationId, null);
+      } on FirebaseAuthMultiFactorException catch (e) {
+        unawaited(
+          Sentry.captureMessage(
+            'Web phone auth blocked by MFA resolver',
+            level: SentryLevel.warning,
+            withScope: (scope) {
+              scope.setTag('auth_flow', 'web_otp');
+              scope.setContexts('mfa', {'factors': e.resolver.hints.length});
+            },
+          ),
+        );
+        onVerificationFailed(
+          FirebaseAuthException(
+            code: 'unsupported-first-factor',
+            message:
+                'Ce compte possède une authentification multi-facteurs (MFA). Connectez-vous via le portail admin.',
+          ),
+        );
       } on FirebaseAuthException catch (e) {
+        if (isMfaFirstFactorError(e.code)) {
+          unawaited(
+            Sentry.captureMessage(
+              'Web phone auth unsupported first factor (MFA account)',
+              level: SentryLevel.warning,
+              withScope: (scope) {
+                scope.setTag('auth_flow', 'web_otp');
+                scope.setTag('firebase_auth_code', e.code);
+              },
+            ),
+          );
+        }
         onVerificationFailed(e);
       } catch (e, s) {
         await Sentry.captureException(e, stackTrace: s);
@@ -104,12 +139,26 @@ class AuthService {
       return;
     }
 
-    // Sur Android / iOS natif : flux mobile standard inchangé
+    // Sur Android / iOS natif : flux SMS OTP standard
     await _auth.verifyPhoneNumber(
       phoneNumber: phoneNumber,
       timeout: timeout,
       verificationCompleted: onVerificationCompleted,
-      verificationFailed: onVerificationFailed,
+      verificationFailed: (FirebaseAuthException e) {
+        if (isMfaFirstFactorError(e.code)) {
+          unawaited(
+            Sentry.captureMessage(
+              'Mobile verifyPhoneNumber rejected MFA account first factor',
+              level: SentryLevel.warning,
+              withScope: (scope) {
+                scope.setTag('auth_flow', 'mobile_otp');
+                scope.setTag('firebase_auth_code', e.code);
+              },
+            ),
+          );
+        }
+        onVerificationFailed(e);
+      },
       codeSent: codeSent,
       codeAutoRetrievalTimeout: codeAutoRetrievalTimeout,
     );

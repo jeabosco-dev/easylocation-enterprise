@@ -30,12 +30,28 @@ class RapportExpertisePage extends StatefulWidget {
 }
 
 class _RapportExpertisePageState extends State<RapportExpertisePage> {
-  final String userId = FirebaseAuth.instance.currentUser?.uid ?? "guest_${DateTime.now().millisecondsSinceEpoch}";
+  final String userId =
+      FirebaseAuth.instance.currentUser?.uid ??
+      "guest_${DateTime.now().millisecondsSinceEpoch}";
+
+  // Initialisé une seule fois depuis ConfigService (backoffice) si nécessaire.
+  bool _avanceBailleurActive = false;
+  bool _initializedDefaultOption = false;
 
   @override
   void initState() {
     super.initState();
     _updateActiveStatus(true);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!_initializedDefaultOption) {
+      final config = Provider.of<ConfigService>(context, listen: false);
+      _avanceBailleurActive = config.isAdvanceBailleurActiveDefault;
+      _initializedDefaultOption = true;
+    }
   }
 
   @override
@@ -46,7 +62,7 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
 
   void _updateActiveStatus(bool isEntering) {
     if (widget.propriete.id == null) return;
-    
+
     DocumentReference docRef = FirebaseFirestore.instance
         .collection('status_activite')
         .doc(widget.propriete.id);
@@ -64,11 +80,55 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
     }
   }
 
+  _ResumeFinancierOptionnel _calculerResume({
+    required BuildContext context,
+    required OffrePack offre,
+    required double tauxRemisePct,
+  }) {
+    final config = Provider.of<ConfigService>(context, listen: false);
+    final int moisGarantie = widget.propriete.garantieMinimale ?? 3;
+    final double prixLoyer = widget.propriete.price ?? 0.0;
+
+    final calcul = CalculateurExpertise.calculerFacture(
+      prixLoyer: prixLoyer,
+      comLocataire: offre.comLocataire,
+      comBailleur: offre.comBailleur,
+      soldeBalanceCents: 0,
+      soldeBonusCents: 0,
+      pointsLoyalty: 0,
+      moisGarantie: moisGarantie,
+      useWallet: false,
+      usePoints: false,
+      isLoyaltyActive: false,
+      config: config,
+      avanceBailleurActive: _avanceBailleurActive,
+      tauxRemiseLocatairePct: tauxRemisePct,
+    );
+
+    final int partLocBruteCents = calcul.partLocataireBrute;
+    final int remiseCents = calcul.remiseLocataire;
+    final int partLocNetteCents = calcul.partLocataire;
+    final int avanceBailleurCents = calcul.avanceBailleurAppliquee;
+
+    return _ResumeFinancierOptionnel(
+      moisGarantie: moisGarantie,
+      partLocBruteCents: partLocBruteCents,
+      remiseCents: remiseCents,
+      partLocNetteCents: partLocNetteCents,
+      avanceBailleurCents: avanceBailleurCents,
+      partBailRestanteBailleurCents: calcul.partBailleurDue,
+      totalAReglerIciCents: calcul.totalCommission,
+      garantieTotaleCents: calcul.garantieTotale,
+      resteAPayerBailleurCents: calcul.resteAPayerBailleur,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final configService = Provider.of<ConfigService>(context);
     final Map<String, dynamic> tauxConfig = configService.tauxExpertise;
     final String companyName = configService.companyInfo['name'] ?? "EasyLocation";
+    final double tauxRemisePct = configService.tauxRemiseAvanceBailleurPct;
 
     final propertyTemporaire = Property.fromMap(
       widget.propriete.toMap(
@@ -87,8 +147,16 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
     final int scoreMax = CalculateurExpertise.calculerScoreMax();
     final int scoreCalcule = CalculateurExpertise.calculerScore(propertyTemporaire);
     final OffrePack offre = CalculateurExpertise.obtenirOffre(
-        scoreCalcule, scoreMax,
-        config: tauxConfig);
+      scoreCalcule,
+      scoreMax,
+      config: tauxConfig,
+    );
+
+    final resume = _calculerResume(
+      context: context,
+      offre: offre,
+      tauxRemisePct: tauxRemisePct,
+    );
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -108,7 +176,13 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
                   const SizedBox(height: 30),
                   _buildPointsForts(widget.propriete),
                   const SizedBox(height: 30),
-                  _buildSectionFinanciere(context, offre, companyName),
+                  _buildSectionFinanciere(
+                    context,
+                    offre,
+                    companyName,
+                    resume,
+                    tauxRemisePct,
+                  ),
                   const SizedBox(height: 30),
                   _buildNoteAccompagnement(companyName),
                   _buildSurpriseTeasing(offre),
@@ -119,7 +193,12 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
           ),
         ],
       ),
-      bottomNavigationBar: _buildBottomAction(context, offre),
+      bottomNavigationBar: _buildBottomAction(
+        context,
+        offre,
+        resume,
+        tauxRemisePct,
+      ),
     );
   }
 
@@ -137,30 +216,65 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
     );
   }
 
-  Widget _buildSectionFinanciere(BuildContext context, OffrePack offre, String companyName) {
-    final config = Provider.of<ConfigService>(context, listen: false);
-
-    final calcul = CalculateurExpertise.calculerFacture(
-      prixLoyer: widget.propriete.price ?? 0.0,
-      comLocataire: offre.comLocataire,
-      comBailleur: offre.comBailleur,
-      soldeBalanceCents: 0,
-      soldeBonusCents: 0,
-      pointsLoyalty: 0,
-      moisGarantie: widget.propriete.garantieMinimale ?? 3,
-      useWallet: false,
-      usePoints: false,
-      isLoyaltyActive: false,
-      config: config,
+  Widget _buildSelecteurOptionAvance(
+    OffrePack offre,
+    _ResumeFinancierOptionnel resume,
+    double tauxRemisePct,
+  ) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.amber.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.amber.shade300),
+      ),
+      child: Row(
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  "Avancer la commission bailleur (optionnel)",
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  "Économisez ${tauxRemisePct.toStringAsFixed(0)}% sur vos frais de service (-${UIUtils.formatCents(resume.remiseCents)}\$)",
+                  style: TextStyle(fontSize: 11, color: Colors.grey.shade800),
+                ),
+              ],
+            ),
+          ),
+          Switch(
+            value: _avanceBailleurActive,
+            activeColor: offre.color,
+            onChanged: (val) {
+              setState(() => _avanceBailleurActive = val);
+            },
+          ),
+        ],
+      ),
     );
+  }
 
+  Widget _buildSectionFinanciere(
+    BuildContext context,
+    OffrePack offre,
+    String companyName,
+    _ResumeFinancierOptionnel resume,
+    double tauxRemisePct,
+  ) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text("DÉTAILS DE VOTRE RÉSERVATION",
-            style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 1.1)),
+        const Text(
+          "DÉTAILS DE VOTRE RÉSERVATION",
+          style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 1.1),
+        ),
+        const SizedBox(height: 12),
+        _buildSelecteurOptionAvance(offre, resume, tauxRemisePct),
         const SizedBox(height: 15),
-
         Container(
           padding: const EdgeInsets.all(15),
           decoration: BoxDecoration(
@@ -170,34 +284,92 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
           ),
           child: Column(
             children: [
-              _ligneCalcul("Loyer mensuel", "${UIUtils.formatPrice(widget.propriete.price ?? 0.0)}\$"),
+              _ligneCalcul(
+                "Loyer mensuel",
+                "${UIUtils.formatPrice(widget.propriete.price ?? 0.0)}\$",
+              ),
               const Divider(),
-              _ligneCalcul("Frais de service (${offre.comLocataire}% du 1er mois)", "+ ${UIUtils.formatCents(calcul.partLocataire)}\$"),
+              _ligneCalcul(
+                "Frais de service (${offre.comLocataire}% du 1er mois)",
+                "+ ${UIUtils.formatCents(resume.partLocBruteCents)}\$",
+              ),
+              if (_avanceBailleurActive) ...[
+                _ligneCalcul(
+                  "Remise fidélité avance (-${tauxRemisePct.toStringAsFixed(0)}%)",
+                  "- ${UIUtils.formatCents(resume.remiseCents)}\$",
+                  color: Colors.green.shade800,
+                ),
+                _ligneCalcul(
+                  "Frais de service nets",
+                  "+ ${UIUtils.formatCents(resume.partLocNetteCents)}\$",
+                  isBold: true,
+                ),
+              ],
               Align(
                 alignment: Alignment.centerLeft,
-                child: Text("Expertise technique et transport offerts par $companyName", 
-                    style: const TextStyle(fontSize: 10, color: Colors.grey)),
-              ),
-              const SizedBox(height: 12),
-              _ligneCalcul("Avance sur Garantie Locative (${offre.comBailleur}%)", "+ ${UIUtils.formatCents(calcul.partBailleur)}\$"),
-              Container(
-                padding: const EdgeInsets.all(8),
-                margin: const EdgeInsets.only(top: 5),
-                decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(8)),
                 child: Text(
-                  "En accord avec le bailleur, cette avance est calculée sur le 1ᵉʳ mois de loyer. Elle est déjà comptabilisée par le propriétaire : il vous suffira de payer uniquement le reste pour compléter votre garantie lors de la remise des clés.",
-                  style: TextStyle(fontSize: 11, color: Colors.blue.shade900, fontStyle: FontStyle.italic),
+                  "Expertise technique et transport offerts par $companyName",
+                  style: const TextStyle(fontSize: 10, color: Colors.grey),
                 ),
               ),
+              const SizedBox(height: 12),
+              if (_avanceBailleurActive) ...[
+                _ligneCalcul(
+                  "Avance sur Garantie Locative (${offre.comBailleur}%)",
+                  "+ ${UIUtils.formatCents(resume.avanceBailleurCents)}\$",
+                ),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  margin: const EdgeInsets.only(top: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.blue.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    "Vous avancez la commission du bailleur (${UIUtils.formatCents(resume.avanceBailleurCents)}\$) et profitez d'une remise sur vos frais. Ce montant est déduit de votre garantie à la remise des clés.",
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.blue.shade900,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                ),
+              ] else ...[
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  margin: const EdgeInsets.only(top: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade100,
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                  child: Text(
+                    "Vous réglez uniquement vos frais de service. La commission du bailleur (${UIUtils.formatCents(resume.partBailRestanteBailleurCents)}\$) reste à la charge du propriétaire.",
+                    style: TextStyle(
+                      fontSize: 11,
+                      color: Colors.grey.shade800,
+                      fontStyle: FontStyle.italic,
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 20),
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   const Expanded(
-                    child: Text("TOTAL À RÉGLER ICI", style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15)),
+                    child: Text(
+                      "TOTAL À RÉGLER ICI",
+                      style: TextStyle(fontWeight: FontWeight.w900, fontSize: 15),
+                    ),
                   ),
-                  Text("${UIUtils.formatCents(calcul.totalCommission)}\$", 
-                      style: TextStyle(fontWeight: FontWeight.w900, fontSize: 22, color: offre.color)),
+                  Text(
+                    "${UIUtils.formatCents(resume.totalAReglerIciCents)}\$",
+                    style: TextStyle(
+                      fontWeight: FontWeight.w900,
+                      fontSize: 22,
+                      color: offre.color,
+                    ),
+                  ),
                 ],
               ),
             ],
@@ -219,15 +391,31 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
                   Icon(Icons.calculate_outlined, color: Colors.green, size: 20),
                   SizedBox(width: 8),
                   Expanded(
-                    child: Text("VOTRE SOLDE CHEZ LE BAILLEUR", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green)),
+                    child: Text(
+                      "VOTRE SOLDE CHEZ LE BAILLEUR",
+                      style: TextStyle(fontWeight: FontWeight.bold, color: Colors.green),
+                    ),
                   ),
                 ],
               ),
               const SizedBox(height: 12),
-              _ligneCalcul("Garantie totale (${widget.propriete.garantieMinimale ?? 3} mois)", "${UIUtils.formatPrice((widget.propriete.price ?? 0.0) * (widget.propriete.garantieMinimale ?? 3))}\$"),
-              _ligneCalcul("Soustraction de votre avance", "- ${UIUtils.formatCents(calcul.partBailleur)}\$", color: Colors.red),
+              _ligneCalcul(
+                "Garantie totale (${resume.moisGarantie} mois)",
+                "${UIUtils.formatCents(resume.garantieTotaleCents)}\$",
+              ),
+              if (_avanceBailleurActive && resume.avanceBailleurCents > 0)
+                _ligneCalcul(
+                  "Soustraction de votre avance",
+                  "- ${UIUtils.formatCents(resume.avanceBailleurCents)}\$",
+                  color: Colors.red,
+                ),
               const Divider(),
-              _ligneCalcul("Reste à payer au propriétaire", "${UIUtils.formatCents(calcul.resteAPayerBailleur)}\$", isBold: true, color: Colors.green.shade900),
+              _ligneCalcul(
+                "Reste à payer au propriétaire",
+                "${UIUtils.formatCents(resume.resteAPayerBailleurCents)}\$",
+                isBold: true,
+                color: Colors.green.shade900,
+              ),
             ],
           ),
         ),
@@ -235,7 +423,12 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
     );
   }
 
-  Widget _ligneCalcul(String label, String montant, {Color color = Colors.black, bool isBold = false}) {
+  Widget _ligneCalcul(
+    String label,
+    String montant, {
+    Color color = Colors.black,
+    bool isBold = false,
+  }) {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
@@ -243,44 +436,43 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
         children: [
           Expanded(
             child: Text(
-              label, 
+              label,
               style: TextStyle(fontSize: 13, color: Colors.grey.shade800),
               overflow: TextOverflow.ellipsis,
             ),
           ),
           const SizedBox(width: 8),
-          Text(montant, style: TextStyle(
-            fontSize: 14, 
-            fontWeight: isBold ? FontWeight.bold : FontWeight.w500,
-            color: color
-          )),
+          Text(
+            montant,
+            style: TextStyle(
+              fontSize: 14,
+              fontWeight: isBold ? FontWeight.bold : FontWeight.w500,
+              color: color,
+            ),
+          ),
         ],
       ),
     );
   }
 
-  Widget _buildBottomAction(BuildContext context, OffrePack offre) {
-    final config = Provider.of<ConfigService>(context, listen: false);
-
-    final calcul = CalculateurExpertise.calculerFacture(
-      prixLoyer: widget.propriete.price ?? 0.0,
-      comLocataire: offre.comLocataire,
-      comBailleur: offre.comBailleur,
-      soldeBalanceCents: 0,
-      soldeBonusCents: 0,
-      pointsLoyalty: 0,
-      moisGarantie: 3,
-      useWallet: false,
-      usePoints: false,
-      isLoyaltyActive: false,
-      config: config,
-    );
-
+  Widget _buildBottomAction(
+    BuildContext context,
+    OffrePack offre,
+    _ResumeFinancierOptionnel resume,
+    double tauxRemisePct,
+  ) {
     return Container(
       padding: const EdgeInsets.all(16.0),
-      decoration: BoxDecoration(color: Colors.white, boxShadow: [
-        BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, -5))
-      ]),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withOpacity(0.05),
+            blurRadius: 10,
+            offset: const Offset(0, -5),
+          ),
+        ],
+      ),
       child: SafeArea(
         child: BoutonActionPrincipaleLouer(
           isLoading: false,
@@ -288,11 +480,15 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
             Navigator.push(
               context,
               MaterialPageRoute(
-                  builder: (context) => DetailsPaiementPage(
-                        propriete: widget.propriete, 
-                        offre: offre,
-                        partLocataire: FinancialHelper.fromCents(calcul.partLocataire),
-                      )),
+                builder: (context) => DetailsPaiementPage(
+                  propriete: widget.propriete,
+                  offre: offre,
+                  partLocataire: FinancialHelper.fromCents(resume.partLocNetteCents),
+                  avanceBailleurActive: _avanceBailleurActive,
+                  tauxRemiseLocatairePct:
+                      _avanceBailleurActive ? tauxRemisePct : 0.0,
+                ),
+              ),
             );
           },
         ),
@@ -301,18 +497,43 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
   }
 
   // --- Widgets utilitaires ---
-  
+
   Widget _buildHeaderExpertise(int score, int max, OffrePack offre) {
     return Column(
       children: [
-        Text("ANALYSE DE QUALITÉ TERMINÉE", style: TextStyle(color: Colors.grey.shade600, fontWeight: FontWeight.w700, letterSpacing: 1.5, fontSize: 11)),
+        Text(
+          "ANALYSE DE QUALITÉ TERMINÉE",
+          style: TextStyle(
+            color: Colors.grey.shade600,
+            fontWeight: FontWeight.w700,
+            letterSpacing: 1.5,
+            fontSize: 11,
+          ),
+        ),
         const SizedBox(height: 20),
         CircularPercentIndicator(
-          radius: 80.0, lineWidth: 12.0, animation: true,
+          radius: 80.0,
+          lineWidth: 12.0,
+          animation: true,
           percent: (score / max).clamp(0.0, 1.0),
-          center: Text("$score/$max", style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 26.0)),
-          footer: Padding(padding: const EdgeInsets.only(top: 15), child: Text("PACK ${offre.titre.toUpperCase()}", style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: offre.color))),
-          circularStrokeCap: CircularStrokeCap.round, progressColor: offre.color, backgroundColor: Colors.grey.shade100,
+          center: Text(
+            "$score/$max",
+            style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 26.0),
+          ),
+          footer: Padding(
+            padding: const EdgeInsets.only(top: 15),
+            child: Text(
+              "PACK ${offre.titre.toUpperCase()}",
+              style: TextStyle(
+                fontSize: 22,
+                fontWeight: FontWeight.bold,
+                color: offre.color,
+              ),
+            ),
+          ),
+          circularStrokeCap: CircularStrokeCap.round,
+          progressColor: offre.color,
+          backgroundColor: Colors.grey.shade100,
         ),
       ],
     );
@@ -320,7 +541,10 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
 
   Widget _buildLiveActivity(String propertyId) {
     return StreamBuilder<DocumentSnapshot>(
-      stream: FirebaseFirestore.instance.collection('status_activite').doc(propertyId).snapshots(),
+      stream: FirebaseFirestore.instance
+          .collection('status_activite')
+          .doc(propertyId)
+          .snapshots(),
       builder: (context, snapshot) {
         if (!snapshot.hasData || !snapshot.data!.exists) return const SizedBox.shrink();
         List<dynamic> ids = snapshot.data!.get('consultants_ids') ?? [];
@@ -328,13 +552,26 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
         if (count <= 1) return const SizedBox.shrink();
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-          decoration: BoxDecoration(color: Colors.orange.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.orange.shade100)),
+          decoration: BoxDecoration(
+            color: Colors.orange.shade50,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: Colors.orange.shade100),
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(Icons.bolt, color: Colors.orange.shade800, size: 20),
               const SizedBox(width: 10),
-              Flexible(child: Text("$count locataires étudient cette propriété.", style: TextStyle(color: Colors.orange.shade900, fontSize: 12, fontWeight: FontWeight.bold))),
+              Flexible(
+                child: Text(
+                  "$count locataires étudient cette propriété.",
+                  style: TextStyle(
+                    color: Colors.orange.shade900,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
+                ),
+              ),
             ],
           ),
         );
@@ -345,12 +582,24 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
   Widget _buildGarantiesConfiance() {
     return Container(
       padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(15), border: Border.all(color: Colors.blue.shade100)),
+      decoration: BoxDecoration(
+        color: Colors.blue.shade50,
+        borderRadius: BorderRadius.circular(15),
+        border: Border.all(color: Colors.blue.shade100),
+      ),
       child: Column(
         children: [
-          _infoRow(Icons.shield_outlined, "Réservez tranquille", "Si le bien ne correspond pas, nous vous accompagnons vers une alternative ou remboursons."),
+          _infoRow(
+            Icons.shield_outlined,
+            "Réservez tranquille",
+            "Si le bien ne correspond pas, nous vous accompagnons vers une alternative ou remboursons.",
+          ),
           const Divider(),
-          _infoRow(Icons.directions_car_filled, "Transport offert", "Profitez d'un transport gratuit vers la maison pour votre visite."),
+          _infoRow(
+            Icons.directions_car_filled,
+            "Transport offert",
+            "Profitez d'un transport gratuit vers la maison pour votre visite.",
+          ),
         ],
       ),
     );
@@ -359,12 +608,20 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
   Widget _buildNoteAccompagnement(String companyName) {
     return Container(
       padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(border: Border.all(color: Colors.green.shade200), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(
+        border: Border.all(color: Colors.green.shade200),
+        borderRadius: BorderRadius.circular(12),
+      ),
       child: Row(
         children: [
           Icon(Icons.handshake, color: Colors.green.shade700, size: 30),
           const SizedBox(width: 15),
-          Expanded(child: Text("Un expert $companyName vous accompagne jusqu'à la remise des clés.", style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600))),
+          Expanded(
+            child: Text(
+              "Un expert $companyName vous accompagne jusqu'à la remise des clés.",
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+            ),
+          ),
         ],
       ),
     );
@@ -374,12 +631,27 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 10),
       padding: const EdgeInsets.all(12),
-      decoration: BoxDecoration(gradient: LinearGradient(colors: [offre.color.withOpacity(0.1), Colors.blue.shade50]), borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          colors: [offre.color.withOpacity(0.1), Colors.blue.shade50],
+        ),
+        borderRadius: BorderRadius.circular(12),
+      ),
       child: Row(
         children: [
           Icon(Icons.card_giftcard, color: offre.color, size: 24),
           const SizedBox(width: 12),
-          Expanded(child: Text("Une surprise vous attend à l'étape suivante...", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold, color: offre.color, fontStyle: FontStyle.italic))),
+          Expanded(
+            child: Text(
+              "Une surprise vous attend à l'étape suivante...",
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.bold,
+                color: offre.color,
+                fontStyle: FontStyle.italic,
+              ),
+            ),
+          ),
         ],
       ),
     );
@@ -393,23 +665,46 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
         children: [
           Icon(icon, color: Colors.blue.shade800, size: 24),
           const SizedBox(width: 15),
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)), const SizedBox(height: 4), Text(subtitle, style: const TextStyle(fontSize: 12, color: Colors.black87, height: 1.3))])),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(title, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  style: const TextStyle(fontSize: 12, color: Colors.black87, height: 1.3),
+                ),
+              ],
+            ),
+          ),
         ],
       ),
     );
   }
 
   Widget _buildImageHeader() {
-    if (widget.propriete.mainImage?.url != null && widget.propriete.mainImage!.url!.startsWith('http')) {
-      return CachedNetworkImage(imageUrl: widget.propriete.mainImage!.url!, fit: BoxFit.cover, placeholder: (context, url) => Container(color: Colors.grey.shade100, child: const Center(child: CircularProgressIndicator())), errorWidget: (context, url, error) => const Icon(Icons.broken_image));
+    if (widget.propriete.mainImage?.url != null &&
+        widget.propriete.mainImage!.url!.startsWith('http')) {
+      return CachedNetworkImage(
+        imageUrl: widget.propriete.mainImage!.url!,
+        fit: BoxFit.cover,
+        placeholder: (context, url) => Container(
+          color: Colors.grey.shade100,
+          child: const Center(child: CircularProgressIndicator()),
+        ),
+        errorWidget: (context, url, error) => const Icon(Icons.broken_image),
+      );
     }
-    return Container(color: Colors.grey.shade200, child: const Icon(Icons.image_not_supported));
+    return Container(
+      color: Colors.grey.shade200,
+      child: const Icon(Icons.image_not_supported),
+    );
   }
 
   Widget _buildPointsForts(FormulairePublicationModel f) {
     List<Widget> list = [];
 
-    // Points forts Sanitaires & Toilettes
     if (f.hasToiletteParentale == true) {
       list.add(_elementPoint("Chambre parentale avec toilette privative", Icons.wc));
     }
@@ -420,15 +715,19 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
       list.add(_elementPoint("Toilette externe (cour / parcelle)", Icons.clean_hands_outlined));
     }
 
-    // Autres points forts
     if (f.maisonEnEtage == true) list.add(_elementPoint("Appartement en étage", Icons.auto_awesome));
     if (f.maisonEnclos == true) list.add(_elementPoint("Propriété sécurisée (enclos)", Icons.security));
-    if (f.bailleurHabiteAvec == false) list.add(_elementPoint("Intimité totale (bailleur séparé)", Icons.no_accounts));
+    if (f.bailleurHabiteAvec == false) {
+      list.add(_elementPoint("Intimité totale (bailleur séparé)", Icons.no_accounts));
+    }
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        const Text("ANALYSE DES POINTS FORTS", style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12)),
+        const Text(
+          "ANALYSE DES POINTS FORTS",
+          style: TextStyle(fontWeight: FontWeight.w900, fontSize: 12),
+        ),
         const Divider(),
         ...list,
       ],
@@ -452,4 +751,28 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
       ),
     );
   }
+}
+
+class _ResumeFinancierOptionnel {
+  final int moisGarantie;
+  final int partLocBruteCents;
+  final int remiseCents;
+  final int partLocNetteCents;
+  final int avanceBailleurCents;
+  final int partBailRestanteBailleurCents;
+  final int totalAReglerIciCents;
+  final int garantieTotaleCents;
+  final int resteAPayerBailleurCents;
+
+  const _ResumeFinancierOptionnel({
+    required this.moisGarantie,
+    required this.partLocBruteCents,
+    required this.remiseCents,
+    required this.partLocNetteCents,
+    required this.avanceBailleurCents,
+    required this.partBailRestanteBailleurCents,
+    required this.totalAReglerIciCents,
+    required this.garantieTotaleCents,
+    required this.resteAPayerBailleurCents,
+  });
 }

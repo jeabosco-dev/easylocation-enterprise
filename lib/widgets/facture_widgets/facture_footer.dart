@@ -35,8 +35,8 @@ class FactureFooter extends StatelessWidget {
       return Container(
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-          color: Colors.blue.shade50, 
-          borderRadius: BorderRadius.circular(12), 
+          color: Colors.blue.shade50,
+          borderRadius: BorderRadius.circular(12),
           border: Border.all(color: Colors.blue.shade100),
         ),
         child: Column(
@@ -45,7 +45,10 @@ class FactureFooter extends StatelessWidget {
               children: [
                 Icon(Icons.info_outline_rounded, color: Colors.blue, size: 20),
                 SizedBox(width: 10),
-                Text("INFO PRESTATION", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue, fontSize: 12)),
+                Text(
+                  "INFO PRESTATION",
+                  style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue, fontSize: 12),
+                ),
               ],
             ),
             const SizedBox(height: 8),
@@ -58,22 +61,52 @@ class FactureFooter extends StatelessWidget {
       );
     }
 
-    double soldeBailleur = ((facture.loyer ?? 0) * (facture.nbMoisGarantie ?? 0)) - facture.commissionBailleurUSD;
+    final double garantieTotale = facture.montantGarantieTotal > 0
+        ? facture.montantGarantieTotal
+        : (facture.loyer * facture.nbMoisGarantie);
+
+    final double avanceEnregistree = facture.avanceBailleurActive
+        ? (facture.avanceBailleurUSD > 0
+            ? facture.avanceBailleurUSD
+            : facture.commissionBailleurUSD)
+        : 0.0;
+
+    final double soldeBailleur = facture.avanceBailleurActive
+        ? (facture.garantieNetteBailleurUSD > 0
+            ? facture.garantieNetteBailleurUSD
+            : (garantieTotale - avanceEnregistree).clamp(0.0, double.infinity))
+        : garantieTotale;
+
+    final double partBailleurDue = facture.partBailleurDueUSD > 0
+        ? facture.partBailleurDueUSD
+        : facture.commissionBailleurUSD;
+
+    final String messageSolde = facture.avanceBailleurActive
+        ? "Avance sur Garantie Locative de \$ ${UIUtils.formatPrice(avanceEnregistree, decimalDigits: 2)} enregistrée auprès du bailleur. Il vous restera à régler \$ ${UIUtils.formatPrice(soldeBailleur, decimalDigits: 2)} sur place lors de la remise des clés."
+        : "Aucune avance déduite sur votre garantie : \$ ${UIUtils.formatPrice(garantieTotale, decimalDigits: 2)} restent à régler au bailleur lors de la remise des clés. Sa commission (\$ ${UIUtils.formatPrice(partBailleurDue, decimalDigits: 2)}) reste à recouvrer côté bailleur.";
+
     return Container(
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: Colors.blue.shade50, borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.blue.shade100)),
+      decoration: BoxDecoration(
+        color: Colors.blue.shade50,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.blue.shade100),
+      ),
       child: Column(
         children: [
           const Row(
             children: [
               Icon(Icons.info_outline_rounded, color: Colors.blue, size: 20),
               SizedBox(width: 10),
-              Text("SOLDE BAILLEUR", style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue, fontSize: 12)),
+              Text(
+                "SOLDE BAILLEUR",
+                style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue, fontSize: 12),
+              ),
             ],
           ),
           const SizedBox(height: 8),
           Text(
-            "Avance sur Garantie Locative de \$ ${UIUtils.formatPrice(facture.commissionBailleurUSD)} enregistrée auprès du bailleur. Il vous restera à régler \$ ${UIUtils.formatPrice(soldeBailleur)} sur place lors de la remise des clés.",
+            messageSolde,
             style: TextStyle(fontSize: 11, color: Colors.blue.shade900, height: 1.4),
           ),
         ],
@@ -92,20 +125,25 @@ class FactureFooter extends StatelessWidget {
   }
 
   Widget _buildCurrencyOption(String code, String label) {
-    bool isSelected = deviseSelectionnee == code;
+    final bool isSelected = deviseSelectionnee == code;
     return GestureDetector(
       onTap: () => onDeviseChanged(code),
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 12),
         decoration: BoxDecoration(
-          color: isSelected ? (code == "USD" ? const Color(0xFF0D47A1) : Colors.green.shade700) : Colors.white,
+          color: isSelected
+              ? (code == "USD" ? const Color(0xFF0D47A1) : Colors.green.shade700)
+              : Colors.white,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: isSelected ? Colors.transparent : Colors.grey.shade300),
         ),
         child: Center(
           child: Text(
-            label, 
-            style: TextStyle(color: isSelected ? Colors.white : Colors.black87, fontWeight: FontWeight.bold),
+            label,
+            style: TextStyle(
+              color: isSelected ? Colors.white : Colors.black87,
+              fontWeight: FontWeight.bold,
+            ),
           ),
         ),
       ),

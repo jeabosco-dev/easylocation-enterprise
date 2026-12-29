@@ -61,28 +61,38 @@ class WalletPaymentExecutor {
     try {
       // 1. Résolution des IDs bailleur et agent
       String? realBailleurId = facture.bailleurId;
-      String? realAgentTerrainId = facture.agentTerrainId; 
+      String? realAgentTerrainId = facture.agentTerrainId;
       if (realBailleurId == null || realAgentTerrainId == null) {
-        final doc = await FirebaseFirestore.instance.collection(FirestoreCollections.properties).doc(facture.propertyId).get();
+        final doc = await FirebaseFirestore.instance
+            .collection(FirestoreCollections.properties)
+            .doc(facture.propertyId)
+            .get();
         if (doc.exists) {
           final data = doc.data();
           realBailleurId ??= data?[FactureFields.ownerId] ?? data?[FactureFields.bailleurId];
-          realAgentTerrainId ??= data?[FactureFields.agentTerrainId] ?? data?[FactureFields.assignedAdminId];
+          realAgentTerrainId ??=
+              data?[FactureFields.agentTerrainId] ?? data?[FactureFields.assignedAdminId];
         }
       }
 
       // ✅ Sécurisation de la période pour éviter le "N/A"
-      final String periodeSecurisee = PeriodeSelectorWidget.getSecuredPeriode(facture.periodePaiement);
+      final String periodeSecurisee =
+          PeriodeSelectorWidget.getSecuredPeriode(facture.periodePaiement);
 
-      // 2. Construction de l'objet brut pour isoler les modifications
+      // 2. Construction de l'objet complet (inclut Option A / Option B)
       final rawFacture = facture.copyWith(
         id: uniqueFactureId,
-        periodePaiement: periodeSecurisee, // ✅ Injection garantie de la période
+        periodePaiement: periodeSecurisee,
         bailleurId: realBailleurId,
         agentTerrainId: realAgentTerrainId,
         assignedAdminId: realAgentTerrainId,
         nbMoisGarantie: facture.nbMoisGarantie,
         montantGarantieTotal: facture.montantGarantieTotal,
+        avanceBailleurActive: facture.avanceBailleurActive,
+        tauxRemiseLocatairePct: facture.tauxRemiseLocatairePct,
+        remiseLocataireUSD: facture.remiseLocataireUSD,
+        avanceBailleurUSD: facture.avanceBailleurUSD,
+        partBailleurDueUSD: facture.partBailleurDueUSD,
         fromWallet: facture.montantWallet.toDouble(),
         methodePaiement: 'wallet',
         paymentStatus: 'success',
@@ -98,7 +108,7 @@ class WalletPaymentExecutor {
       // 3. Extraction complète via toMap() et nettoyage récursif strict
       final Map<String, dynamic> rawMap = rawFacture.toMap();
       final Map<String, dynamic> factureDataPayload = {};
-      
+
       rawMap.forEach((key, value) {
         final sanitized = _sanitizeForCloudFunction(value);
         if (sanitized != null) {
@@ -111,8 +121,9 @@ class WalletPaymentExecutor {
       }
 
       // 4. Appel de la Cloud Function dédiée 100% Wallet avec le payload entièrement assaini
-      final HttpsCallable callable = FirebaseFunctions.instanceFor(region: 'europe-west1')
-          .httpsCallable('finalizeWalletPayment');
+      final HttpsCallable callable =
+          FirebaseFunctions.instanceFor(region: 'europe-west1')
+              .httpsCallable('finalizeWalletPayment');
 
       final result = await callable.call({
         'factureId': uniqueFactureId,
@@ -123,19 +134,15 @@ class WalletPaymentExecutor {
       if (result.data != null && result.data['status'] == 'success') {
         final timer = context.read<BookingTimerProvider>();
         if (timer.isActive) timer.stopTimer();
-        
+
         // 5. Suivi des objectifs de mission (GoalTrackingService)
         final GoalTrackingService goalService = GoalTrackingService();
-        final String villeAction = (facture.ville != null && facture.ville!.isNotEmpty) ? facture.ville! : 'bukavu';
+        final String villeAction =
+            (facture.ville != null && facture.ville!.isNotEmpty) ? facture.ville! : 'bukavu';
         unawaited(goalService.trackAction(ville: villeAction, type: MissionType.reservations));
 
-        final factureFinale = facture.copyWith(
-          id: uniqueFactureId,
-          periodePaiement: periodeSecurisee, // ✅ Sécurisé aussi localement
-          bailleurId: realBailleurId,
-          agentTerrainId: realAgentTerrainId,
-        );
-        context.read<UserProfileProvider>().setLastFacture(factureFinale);
+        // ✅ Conservation exacte de rawFacture pour PaiementSuccesPage et l'export PDF
+        context.read<UserProfileProvider>().setLastFacture(rawFacture);
 
         if (context.mounted) {
           onProcessingChanged(); // Désactive le chargement

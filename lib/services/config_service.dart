@@ -17,6 +17,14 @@ class ConfigService extends ChangeNotifier {
   double refundServiceFee = 5.0;
   double walletLimitPercentage = 0.25; // ✅ Variable pour la règle des 25%
 
+  // ✅ VARIABLES AVANCE COMMISSION BAILLEUR (Option A / Option B)
+  double advanceBailleurDiscountPercent = 5.0;
+  bool isAdvanceBailleurActiveDefault = false;
+
+  /// Taux de remise borné (0% à 30%) piloté par le backoffice.
+  double get tauxRemiseAvanceBailleurPct =>
+      advanceBailleurDiscountPercent.clamp(0.0, 30.0);
+
   // ✅ VARIABLES STATISTIQUES COMMUNAUTAIRES
   int totalLocataires = 0;
   int totalBailleurs = 0;
@@ -161,6 +169,19 @@ class ConfigService extends ChangeNotifier {
     // ✅ Lecture de la limite dynamique depuis Firestore
     walletLimitPercentage =
         (data['wallet_limit_percentage'] as num?)?.toDouble() ?? 0.25;
+
+    // ✅ Lecture du taux de remise & activation par défaut de l'avance bailleur
+    if (data['advance_bailleur_config'] != null) {
+      final abc = Map<String, dynamic>.from(data['advance_bailleur_config']);
+      advanceBailleurDiscountPercent =
+          (abc['discount_percent'] as num?)?.toDouble() ??
+              advanceBailleurDiscountPercent;
+      isAdvanceBailleurActiveDefault =
+          abc['default_enabled'] as bool? ?? isAdvanceBailleurActiveDefault;
+    } else if (data['advance_bailleur_discount_percent'] != null) {
+      advanceBailleurDiscountPercent =
+          (data['advance_bailleur_discount_percent'] as num).toDouble();
+    }
 
     if (data['community_stats'] != null) {
       final stats = data['community_stats'];

@@ -1,4 +1,3 @@
-
 import 'package:flutter/material.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -211,7 +210,9 @@ class _ConnexionPageState extends State<ConnexionPage>
 
         onVerificationFailed:
             (FirebaseAuthException e) {
-          Sentry.captureException(e);
+          if (!AuthService.isMfaFirstFactorError(e.code)) {
+            Sentry.captureException(e);
+          }
 
           if (!mounted) return;
 
@@ -267,6 +268,12 @@ class _ConnexionPageState extends State<ConnexionPage>
     String message;
 
     switch (e.code) {
+      case 'unsupported-first-factor':
+      case 'multi-factor-info-required':
+        message =
+            'Ce compte nécessite une connexion par e-mail et double authentification sur le portail web.';
+        break;
+
       case 'invalid-phone-number':
         message =
             "Le format du numéro de téléphone n'est pas valide.";

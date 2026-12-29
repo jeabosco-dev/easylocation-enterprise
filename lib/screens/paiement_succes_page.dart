@@ -22,8 +22,8 @@ class _PaiementSuccesPageState extends State<PaiementSuccesPage> {
   @override
   Widget build(BuildContext context) {
     final userProvider = context.watch<UserProfileProvider>();
-    final config = context.watch<ConfigService>(); 
-    
+    final config = context.watch<ConfigService>();
+
     final FactureModel? facture = userProvider.lastFactureGenere;
 
     if (facture == null) {
@@ -37,13 +37,13 @@ class _PaiementSuccesPageState extends State<PaiementSuccesPage> {
 
     final bool estUnService = facture.propertyId == 'SERVICE';
     final String titreRecap = estUnService ? "Service commandé" : "Référence Bien";
-    final String messageSucces = estUnService 
+    final String messageSucces = estUnService
         ? "Votre commande de service a été enregistrée. Notre équipe vous contactera pour confirmer l'heure d'intervention."
         : "Votre réservation a été enregistrée avec succès. Notre équipe valide votre paiement et vous contactera pour la remise des clés.";
 
     return PopScope(
       canPop: false,
-      onPopInvoked: (didPop) {
+      onPopInvokedWithResult: (didPop, result) {
         if (didPop) return;
         _quitterEtNettoyer(context);
       },
@@ -67,7 +67,7 @@ class _PaiementSuccesPageState extends State<PaiementSuccesPage> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  messageSucces, 
+                  messageSucces,
                   textAlign: TextAlign.center,
                   style: const TextStyle(color: Colors.grey, height: 1.4, fontSize: 14),
                 ),
@@ -87,17 +87,40 @@ class _PaiementSuccesPageState extends State<PaiementSuccesPage> {
                       const Divider(height: 20),
                       _buildSummaryRow("Date", dateFormatee),
                       const Divider(height: 20),
-                      _buildSummaryRow(titreRecap, estUnService ? facture.nomOffre : facture.refMaison),
-                      
+                      _buildSummaryRow(
+                        titreRecap,
+                        estUnService ? facture.nomOffre : facture.refMaison,
+                      ),
+                      if (!estUnService) ...[
+                        const Divider(height: 20),
+                        _buildSummaryRow(
+                          "Formule",
+                          facture.avanceBailleurActive
+                              ? "Option B (Avance bailleur)"
+                              : "Option A (Part locataire)",
+                        ),
+                        if (facture.avanceBailleurActive && facture.remiseLocataireUSD > 0) ...[
+                          const Divider(height: 20),
+                          _buildSummaryRow(
+                            "Remise avance",
+                            "- \$ ${UIUtils.formatPrice(facture.remiseLocataireUSD, decimalDigits: 2)}",
+                            customColor: Colors.green.shade700,
+                          ),
+                        ],
+                        const Divider(height: 20),
+                        _buildSummaryRow(
+                          "Garantie nette bailleur",
+                          "\$ ${UIUtils.formatPrice(facture.garantieNetteBailleurUSD, decimalDigits: 2)}",
+                        ),
+                      ],
                       if (facture.montantCashback > 0) ...[
                         const Divider(height: 20),
                         _buildSummaryRow(
-                          "Réduction Points", 
+                          "Réduction Points",
                           "- \$ ${UIUtils.formatPrice(facture.montantCashback)}",
-                          customColor: Colors.green.shade700
+                          customColor: Colors.green.shade700,
                         ),
                       ],
-
                       const Divider(height: 20),
                       _buildSummaryRow(
                         "Montant Payé",
@@ -108,23 +131,50 @@ class _PaiementSuccesPageState extends State<PaiementSuccesPage> {
                   ),
                 ),
 
+                if (!estUnService) ...[
+                  const SizedBox(height: 16),
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: facture.avanceBailleurActive
+                          ? Colors.blue.shade50
+                          : Colors.amber.shade50,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: facture.avanceBailleurActive
+                            ? Colors.blue.shade200
+                            : Colors.amber.shade300,
+                      ),
+                    ),
+                    child: Text(
+                      facture.avanceBailleurActive
+                          ? "Avance bailleur réglée (\$ ${UIUtils.formatPrice(facture.avanceBailleurUSD, decimalDigits: 2)}). À déduire de la garantie totale lors de la remise des clés."
+                          : "Commission bailleur non avancée (\$ ${UIUtils.formatPrice(facture.partBailleurDueUSD > 0 ? facture.partBailleurDueUSD : facture.commissionBailleurUSD, decimalDigits: 2)}) : à recouvrer côté bailleur.",
+                      style: const TextStyle(fontSize: 12, color: Colors.black87, height: 1.35),
+                    ),
+                  ),
+                ],
+
                 const SizedBox(height: 40),
 
-                // ✅ SAUVEGARDE : Utilisation de async/await et retrait du paramètre context
+                // ✅ SAUVEGARDE : Utilisation de async/await et désactivation propre pendant l'export
                 _buildActionButton(
                   context,
                   label: _isExporting ? "TRAITEMENT..." : "SAUVEGARDER MON REÇU",
                   icon: Icons.download_for_offline_rounded,
                   color: const Color(0xFF0D47A1),
-                  onPressed: _isExporting ? () {} : () async {
-                    setState(() => _isExporting = true);
-                    await PdfService.sauvegarderFacture(
-                      facture, 
-                      config.companyInfo, 
-                      estPaye: true
-                    );
-                    if (mounted) setState(() => _isExporting = false);
-                  },
+                  onPressed: _isExporting
+                      ? null
+                      : () async {
+                          setState(() => _isExporting = true);
+                          await PdfService.sauvegarderFacture(
+                            facture,
+                            config.companyInfo,
+                            estPaye: true,
+                          );
+                          if (mounted) setState(() => _isExporting = false);
+                        },
                 ),
 
                 const SizedBox(height: 12),
@@ -166,7 +216,12 @@ class _PaiementSuccesPageState extends State<PaiementSuccesPage> {
     );
   }
 
-  Widget _buildSummaryRow(String label, String value, {bool isBold = false, Color? customColor}) {
+  Widget _buildSummaryRow(
+    String label,
+    String value, {
+    bool isBold = false,
+    Color? customColor,
+  }) {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -191,19 +246,26 @@ class _PaiementSuccesPageState extends State<PaiementSuccesPage> {
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
-  Widget _buildActionButton(BuildContext context,
-      {required String label,
-      required IconData icon,
-      required Color color,
-      required VoidCallback onPressed}) {
+  Widget _buildActionButton(
+    BuildContext context, {
+    required String label,
+    required IconData icon,
+    required Color color,
+    required VoidCallback? onPressed,
+  }) {
     return SizedBox(
       width: double.infinity,
       height: 55,
       child: ElevatedButton.icon(
         icon: Icon(icon, color: Colors.white, size: 20),
-        label: Text(label,
-            style: const TextStyle(
-                color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
+        label: Text(
+          label,
+          style: const TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.bold,
+            fontSize: 14,
+          ),
+        ),
         style: ElevatedButton.styleFrom(
           backgroundColor: color,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),

@@ -15,7 +15,7 @@ class FactureModel {
   final String? nomBailleur;
   final String? telBailleur;
   final String refMaison;
-  
+
   final String? categorieBien;
   final String? serviceEligible;
   final String? categorieEligible;
@@ -29,6 +29,13 @@ class FactureModel {
   final double comLocatairePercent;
   final double comBailleurPercent;
   final double tauxApplique;
+
+  // --- Option A / Option B (Avance commission bailleur & remise locataire) ---
+  final bool avanceBailleurActive;
+  final double tauxRemiseLocatairePct;
+  final double remiseLocataireUSD;
+  final double avanceBailleurUSD;
+  final double partBailleurDueUSD;
 
   final double montantWallet;
   final double montantExterne;
@@ -64,7 +71,7 @@ class FactureModel {
   final String? methodePaiement;
   final String? motifRejet;
   final DateTime? dateActionAdmin;
-  
+
   // ✅ CHAMP PÉRIODE DE PAIEMENT AJOUTÉ
   final String? periodePaiement;
 
@@ -91,6 +98,11 @@ class FactureModel {
     required double comLocatairePercent,
     required double comBailleurPercent,
     this.tauxApplique = 2500.0,
+    this.avanceBailleurActive = false,
+    this.tauxRemiseLocatairePct = 0.0,
+    this.remiseLocataireUSD = 0.0,
+    this.avanceBailleurUSD = 0.0,
+    this.partBailleurDueUSD = 0.0,
     this.montantWallet = 0.0,
     this.montantExterne = 0.0,
     this.montantCashback = 0.0,
@@ -119,10 +131,10 @@ class FactureModel {
     this.motifRejet,
     this.dateActionAdmin,
     this.periodePaiement,
-  })  : this.comLocatairePercent = comLocatairePercent > 0 && comLocatairePercent < 1
+  })  : comLocatairePercent = comLocatairePercent > 0 && comLocatairePercent < 1
             ? comLocatairePercent * 100
             : comLocatairePercent,
-        this.comBailleurPercent = comBailleurPercent > 0 && comBailleurPercent < 1
+        comBailleurPercent = comBailleurPercent > 0 && comBailleurPercent < 1
             ? comBailleurPercent * 100
             : comBailleurPercent;
 
@@ -144,6 +156,11 @@ class FactureModel {
     String? serviceEligible,
     String? categorieEligible,
     String? typeService,
+    bool? avanceBailleurActive,
+    double? tauxRemiseLocatairePct,
+    double? remiseLocataireUSD,
+    double? avanceBailleurUSD,
+    double? partBailleurDueUSD,
     double? montantWallet,
     double? montantExterne,
     double? montantCashback,
@@ -191,6 +208,11 @@ class FactureModel {
       comLocatairePercent: this.comLocatairePercent,
       comBailleurPercent: this.comBailleurPercent,
       tauxApplique: this.tauxApplique,
+      avanceBailleurActive: avanceBailleurActive ?? this.avanceBailleurActive,
+      tauxRemiseLocatairePct: tauxRemiseLocatairePct ?? this.tauxRemiseLocatairePct,
+      remiseLocataireUSD: remiseLocataireUSD ?? this.remiseLocataireUSD,
+      avanceBailleurUSD: avanceBailleurUSD ?? this.avanceBailleurUSD,
+      partBailleurDueUSD: partBailleurDueUSD ?? this.partBailleurDueUSD,
       montantWallet: montantWallet ?? this.montantWallet,
       montantExterne: montantExterne ?? this.montantExterne,
       montantCashback: montantCashback ?? this.montantCashback,
@@ -225,9 +247,23 @@ class FactureModel {
   double get commissionLocataireUSD => _round(loyer * (comLocatairePercent / 100));
   double get commissionBailleurUSD => _round(loyer * (comBailleurPercent / 100));
 
+  double get commissionLocataireNetteUSD {
+    final double base = partLocataire ?? commissionLocataireUSD;
+    final double net = avanceBailleurActive ? (base - remiseLocataireUSD) : base;
+    return net < 0 ? 0.0 : _round(net);
+  }
+
+  double get garantieNetteBailleurUSD {
+    final double net = montantGarantieTotal - avanceBailleurUSD;
+    return net < 0 ? 0.0 : _round(net);
+  }
+
   double get totalUSD {
     if (comLocatairePercent == 0 && comBailleurPercent == 0) return loyer;
-    return _round(commissionLocataireUSD + commissionBailleurUSD);
+    if (avanceBailleurActive) {
+      return _round(commissionLocataireNetteUSD + avanceBailleurUSD);
+    }
+    return _round(commissionLocataireNetteUSD);
   }
 
   double get totalCDF => (totalUSD * tauxApplique).ceilToDouble();
@@ -272,6 +308,12 @@ class FactureModel {
       FactureFields.comLocatairePercent: comLocatairePercent,
       FactureFields.comBailleurPercent: comBailleurPercent,
       FactureFields.tauxApplique: tauxApplique,
+      'avanceBailleurActive': avanceBailleurActive,
+      'tauxRemiseLocatairePct': tauxRemiseLocatairePct,
+      'remiseLocataireUSD': remiseLocataireUSD,
+      'avanceBailleurUSD': avanceBailleurUSD,
+      'partBailleurDueUSD': partBailleurDueUSD,
+      'garantieNetteBailleurUSD': garantieNetteBailleurUSD,
       FactureFields.montantWallet: montantWallet,
       FactureFields.montantExterne: montantExterne,
       FactureFields.montantCashback: montantCashback,
@@ -299,9 +341,13 @@ class FactureModel {
       FactureFields.methodePaiement: methodePaiement?.toLowerCase().trim(),
       FactureFields.motifRejet: motifRejet,
       'periodePaiement': periodePaiement,
-      FactureFields.dateCreation: dateCreation != null ? Timestamp.fromDate(dateCreation!) : FieldValue.serverTimestamp(),
-      FactureFields.dateExpiration: dateExpiration != null ? Timestamp.fromDate(dateExpiration!) : null,
-      FactureFields.dateActionAdmin: dateActionAdmin != null ? Timestamp.fromDate(dateActionAdmin!) : null,
+      FactureFields.dateCreation: dateCreation != null
+          ? Timestamp.fromDate(dateCreation!)
+          : FieldValue.serverTimestamp(),
+      FactureFields.dateExpiration:
+          dateExpiration != null ? Timestamp.fromDate(dateExpiration!) : null,
+      FactureFields.dateActionAdmin:
+          dateActionAdmin != null ? Timestamp.fromDate(dateActionAdmin!) : null,
     };
   }
 
@@ -329,6 +375,11 @@ class FactureModel {
       comLocatairePercent: _ensurePercentage(map[FactureFields.comLocatairePercent]),
       comBailleurPercent: _ensurePercentage(map[FactureFields.comBailleurPercent]),
       tauxApplique: (map[FactureFields.tauxApplique] ?? 2500.0).toDouble(),
+      avanceBailleurActive: (map['avanceBailleurActive'] as bool?) ?? false,
+      tauxRemiseLocatairePct: (map['tauxRemiseLocatairePct'] ?? 0.0).toDouble(),
+      remiseLocataireUSD: (map['remiseLocataireUSD'] ?? 0.0).toDouble(),
+      avanceBailleurUSD: (map['avanceBailleurUSD'] ?? 0.0).toDouble(),
+      partBailleurDueUSD: (map['partBailleurDueUSD'] ?? 0.0).toDouble(),
       montantWallet: (map[FactureFields.montantWallet] ?? 0.0).toDouble(),
       montantExterne: (map[FactureFields.montantExterne] ?? 0.0).toDouble(),
       montantCashback: (map[FactureFields.montantCashback] ?? 0.0).toDouble(),
@@ -348,8 +399,14 @@ class FactureModel {
       commune: map[FactureFields.commune],
       villeSpecifique: map[FactureFields.villeSpecifique],
       communeSpecifique: map[FactureFields.communeSpecifique],
-      paymentStatus: (map[FactureFields.paymentStatus] ?? FactureFields.statusPending).toString().toLowerCase().trim(),
-      etapeDossier: (map[FactureFields.etapeDossier] ?? FactureFields.etapeNouveau).toString().toLowerCase().trim(),
+      paymentStatus: (map[FactureFields.paymentStatus] ?? FactureFields.statusPending)
+          .toString()
+          .toLowerCase()
+          .trim(),
+      etapeDossier: (map[FactureFields.etapeDossier] ?? FactureFields.etapeNouveau)
+          .toString()
+          .toLowerCase()
+          .trim(),
       urlPreuve: map[FactureFields.urlPreuve],
       methodePaiement: map[FactureFields.methodePaiement]?.toString().toLowerCase().trim(),
       motifRejet: map[FactureFields.motifRejet],
@@ -385,6 +442,11 @@ class FactureModel {
       categorieEligible: map['categorieEligible'] ?? serviceType,
       comLocatairePercent: 0,
       comBailleurPercent: 0,
+      avanceBailleurActive: false,
+      tauxRemiseLocatairePct: 0.0,
+      remiseLocataireUSD: 0.0,
+      avanceBailleurUSD: 0.0,
+      partBailleurDueUSD: 0.0,
       commissionLocataire: 0,
       commissionBailleur: 0,
       montantWallet: (map[FactureFields.montantWallet] ?? 0.0).toDouble(),
@@ -394,7 +456,10 @@ class FactureModel {
       fromBonus: (map['fromBonus'] ?? 0.0).toDouble(),
       fromCashback: (map['fromCashback'] ?? 0.0).toDouble(),
       fromCommission: (map['fromCommission'] ?? 0.0).toDouble(),
-      paymentStatus: (map[FactureFields.paymentStatus] ?? FactureFields.statusPending).toString().toLowerCase().trim(),
+      paymentStatus: (map[FactureFields.paymentStatus] ?? FactureFields.statusPending)
+          .toString()
+          .toLowerCase()
+          .trim(),
       province: map[FactureFields.province],
       ville: map[FactureFields.ville],
       commune: map[FactureFields.commune],

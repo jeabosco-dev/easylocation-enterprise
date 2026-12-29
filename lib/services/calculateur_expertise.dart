@@ -5,9 +5,13 @@ import '../services/config_service.dart';
 
 /// Classe conteneur pour transporter les résultats financiers en entiers (cents)
 class CalculPaiement {
-  final int totalCommission;
-  final int partLocataire;
-  final int partBailleur;
+  final int totalCommission; // Montant total facturé au locataire (part locataire nette + avance bailleur si active)
+  final int partLocataire; // Part locataire nette (après remise éventuelle si avance bailleur active)
+  final int partLocataireBrute; // Part locataire de référence avant remise
+  final int remiseLocataire; // Remise accordée au locataire si avance bailleur active
+  final int partBailleur; // Commission bailleur de référence (OffrePack)
+  final int avanceBailleurAppliquee; // Avance bailleur effectivement payée par le locataire (0 en Option A)
+  final int partBailleurDue; // Commission bailleur restant à recouvrer côté bailleur (0 en Option B)
   final int montantWalletApplique; // Total global du wallet consommé (balance + promos)
   final int montantBalanceApplique; // Part spécifique prise sur la balance principale
   final int montantPromosApplique; // Part spécifique prise sur les sous-soldes promos
@@ -18,7 +22,11 @@ class CalculPaiement {
   CalculPaiement({
     required this.totalCommission,
     required this.partLocataire,
+    required this.partLocataireBrute,
+    required this.remiseLocataire,
     required this.partBailleur,
+    required this.avanceBailleurAppliquee,
+    required this.partBailleurDue,
     required this.montantWalletApplique,
     required this.montantBalanceApplique,
     required this.montantPromosApplique,
@@ -50,7 +58,7 @@ class CalculateurExpertise {
   static const double seuilGold = 0.38;
   static const double seuilSilver = 0.19;
 
-  // --- LOGIQUE FINANCIÈRE (Calcul centralisé avec différenciation Balance / Promos) ---
+  // --- LOGIQUE FINANCIÈRE (Calcul centralisé avec Option A / Option B + Balance / Promos) ---
   static CalculPaiement calculerFacture({
     required double prixLoyer,
     required double comLocataire,
@@ -64,16 +72,30 @@ class CalculateurExpertise {
     required bool usePoints,
     required bool isLoyaltyActive,
     required ConfigService config,
+    // Option A (false) par défaut : locataire paie uniquement sa part.
+    // Option B (true) : locataire avance la commission bailleur et bénéficie d'une remise sur sa part.
+    bool avanceBailleurActive = false,
+    double tauxRemiseLocatairePct = 5.0,
   }) {
-    // 1. Conversion des montants en "cents"
-    int loyerCents = (prixLoyer * 100).round();
-    int partLocCents = (loyerCents * (comLocataire / 100)).round();
-    int partBailCents = (loyerCents * (comBailleur / 100)).round();
-    int totalFactureCents = partLocCents + partBailCents;
+    // 1. Conversion des montants en "cents" (OffrePack reste la référence)
+    final int loyerCents = (prixLoyer * 100).round();
+    final int partLocBruteCents = (loyerCents * (comLocataire / 100)).round();
+    final int partBailRefCents = (loyerCents * (comBailleur / 100)).round();
 
-    // 2. Application des réductions (points fidélité)
-    int pointsAAppliquer = (isLoyaltyActive && usePoints) ? pointsLoyalty : 0;
-    int montantApresPoints = (totalFactureCents - (pointsAAppliquer * 100)).clamp(0, totalFactureCents);
+    // 2. Application de l'option Option A / Option B
+    final int remiseLocCents = avanceBailleurActive
+        ? (partLocBruteCents * (tauxRemiseLocatairePct / 100)).round().clamp(0, partLocBruteCents)
+        : 0;
+    final int partLocNetteCents = (partLocBruteCents - remiseLocCents).clamp(0, partLocBruteCents);
+
+    final int avanceBailleurCents = avanceBailleurActive ? partBailRefCents : 0;
+    final int partBailleurDueCents = avanceBailleurActive ? 0 : partBailRefCents;
+    final int totalFactureCents = partLocNetteCents + avanceBailleurCents;
+
+    // 3. Application des réductions (points fidélité)
+    final int pointsAAppliquer = (isLoyaltyActive && usePoints) ? pointsLoyalty : 0;
+    final int montantApresPoints =
+        (totalFactureCents - (pointsAAppliquer * 100)).clamp(0, totalFactureCents);
 
     int balanceAppliqueCents = 0;
     int promosAppliqueCents = 0;
@@ -81,37 +103,43 @@ class CalculateurExpertise {
 
     if (useWallet) {
       // ÉTAPE A : Consommation prioritaire et non plafonnée de la Balance principale (Remboursements)
-      // La balance peut couvrir jusqu'à 100% de la facture (loyer + frais de service)
       if (soldeBalanceCents > 0 && resteAPayer > 0) {
         balanceAppliqueCents = soldeBalanceCents >= resteAPayer ? resteAPayer : soldeBalanceCents;
         resteAPayer -= balanceAppliqueCents;
       }
 
-      // ÉTAPE B : Si il reste encore un montant à payer, on applique les sous-soldes promos (dans la limite du pourcentage configuré)
+      // ÉTAPE B : Sous-soldes promos (plafonnés sur la part locataire brute de référence)
       if (resteAPayer > 0 && soldeBonusCents > 0) {
-        int limiteWalletPromos = (partLocCents * config.walletLimitPercentage).round();
-        int promosDisponibles = soldeBonusCents < limiteWalletPromos ? soldeBonusCents : limiteWalletPromos;
-        
+        final int limiteWalletPromos = (partLocBruteCents * config.walletLimitPercentage).round();
+        final int promosDisponibles =
+            soldeBonusCents < limiteWalletPromos ? soldeBonusCents : limiteWalletPromos;
+
         promosAppliqueCents = promosDisponibles >= resteAPayer ? resteAPayer : promosDisponibles;
         resteAPayer -= promosAppliqueCents;
       }
     }
 
-    int totalWalletApplique = balanceAppliqueCents + promosAppliqueCents;
+    final int totalWalletApplique = balanceAppliqueCents + promosAppliqueCents;
 
-    // 3. Calcul garantie bailleur
-    int garantieTotale = loyerCents * moisGarantie;
+    // 4. Calcul garantie bailleur (déduite uniquement si l'avance bailleur a été payée par le locataire)
+    final int garantieTotale = loyerCents * moisGarantie;
+    final int resteAPayerBailleur =
+        (garantieTotale - avanceBailleurCents).clamp(0, garantieTotale);
 
     return CalculPaiement(
       totalCommission: totalFactureCents,
-      partLocataire: partLocCents,
-      partBailleur: partBailCents,
+      partLocataire: partLocNetteCents,
+      partLocataireBrute: partLocBruteCents,
+      remiseLocataire: remiseLocCents,
+      partBailleur: partBailRefCents,
+      avanceBailleurAppliquee: avanceBailleurCents,
+      partBailleurDue: partBailleurDueCents,
       montantWalletApplique: totalWalletApplique,
       montantBalanceApplique: balanceAppliqueCents,
       montantPromosApplique: promosAppliqueCents,
       resteAPayer: resteAPayer.clamp(0, totalFactureCents),
       garantieTotale: garantieTotale,
-      resteAPayerBailleur: garantieTotale - partBailCents,
+      resteAPayerBailleur: resteAPayerBailleur,
     );
   }
 
@@ -121,12 +149,12 @@ class CalculateurExpertise {
     'chambre_4plus': 4, 'chambre_3': 3, 'chambre_2': 2, 'chambre_1': 1,
     'sol_carrele': 3, 'sol_cimente': 2,
     'durable': 3, 'semi_durable': 1,
-    
+
     // --- SANITAIRES & TOILETTES ---
     'toilette_parentale': 3,         // Intimité suite parentale
     'toilette_interne_commune': 2, // Confort intérieur famille/visiteurs
     'toilette_externe': 1,         // Commodité extérieure
-    
+
     'depot': 2, 'cuisine': 1,
     'elec_cash_power': 3, 'elec_commun': 2,
     'garage': 2, 'enclos': 2, 'cour': 1, 'animaux': 1,
@@ -143,7 +171,7 @@ class CalculateurExpertise {
       'garage', 'enclos', 'cour', 'animaux', 'eau_presente',
       'compteur_eau_solo', 'bailleur_absent', 'menage_1'
     ];
-    int total = meilleuresCles.fold(0, (sum, key) => sum + (_points[key] ?? 0));
+    final int total = meilleuresCles.fold(0, (sum, key) => sum + (_points[key] ?? 0));
     return total + 2;
   }
 
@@ -151,7 +179,7 @@ class CalculateurExpertise {
     int score = 0;
     final g = p.garantieMinimale;
     score += (g < 3) ? _points['garantie_low']! : (g <= 6 ? _points['garantie_mid']! : _points['garantie_high']!);
-    
+
     final ch = p.nombreChambres;
     if (ch >= 4) score += _points['chambre_4plus']!;
     else if (ch == 3) score += _points['chambre_3']!;
@@ -208,8 +236,8 @@ class CalculateurExpertise {
     final double ratio = (scoreMax > 0) ? (score / scoreMax) : 0.0;
     OffrePack creerPack(String palier, Color couleur) {
       final p = config[palier] ?? {"bailleur": 15.0, "locataire": 10.0};
-      double b = (p['bailleur'] as num).toDouble();
-      double l = (p['locataire'] as num).toDouble();
+      final double b = (p['bailleur'] as num).toDouble();
+      final double l = (p['locataire'] as num).toDouble();
       return OffrePack(
         titre: palier[0].toUpperCase() + palier.substring(1),
         comLocataire: l,

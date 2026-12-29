@@ -9,8 +9,8 @@ class AdminDashboard extends StatelessWidget {
   final String userRole; // 💡 AJOUT : Permet d'adapter l'affichage selon le rôle (ex: operations, super_admin)
 
   const AdminDashboard({
-    super.key, 
-    required this.userName, 
+    super.key,
+    required this.userName,
     required this.userDirection,
     required this.userRole, // 💡 Requis au constructeur
   });
@@ -18,8 +18,19 @@ class AdminDashboard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // Vérifications rapides des rôles pour l'affichage conditionnel
-    final bool isSuperAdmin = userRole == 'super_admin';
-    final bool isOperations = userRole == 'operations';
+    final normalizedRole = userRole.trim().toLowerCase();
+    final bool isSuperAdmin = normalizedRole == 'super_admin';
+    final bool isOperations = normalizedRole == 'operations';
+
+    final roleLabel = userRole.trim().toUpperCase();
+    final directionLabel = userDirection.trim().toUpperCase();
+    final cleanName = userName.trim();
+    final greeting = cleanName.isEmpty
+        ? 'Bienvenue — Rôle : $roleLabel'
+        : 'Bienvenue, $cleanName — Rôle : $roleLabel';
+    final subtitle = directionLabel.isEmpty || directionLabel == roleLabel
+        ? greeting
+        : '$greeting ($directionLabel)';
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(32.0),
@@ -36,12 +47,12 @@ class AdminDashboard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      isOperations ? "Espace Opérations Terrain" : "Tableau de Bord Global", 
+                      isOperations ? "Espace Opérations Terrain" : "Tableau de Bord Global",
                       style: const TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
                       overflow: TextOverflow.ellipsis,
                     ),
                     Text(
-                      "Bienvenue, \(userName — Rôle :\){userRole.toUpperCase()} ($userDirection)", 
+                      subtitle,
                       style: const TextStyle(fontSize: 16, color: Colors.grey),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -50,7 +61,7 @@ class AdminDashboard extends StatelessWidget {
               ),
             ],
           ),
-          
+
           const SizedBox(height: 40),
 
           // --- SECTION DES COMPTEURS RAPIDES (KPIs) ---
@@ -59,9 +70,9 @@ class AdminDashboard extends StatelessWidget {
             runSpacing: 20,
             children: [
               // 📊 KPI COMPTABLE / ADMIN : Uniquement pour le super_admin ou la finance
-              if (isSuperAdmin || userRole == 'comptable') 
+              if (isSuperAdmin || normalizedRole == 'comptable')
                 _buildRefundNotificationCard(),
-              
+
               // 🏃‍♂️ KPI OPÉRATIONS : Uniquement pour le pôle opérations ou super_admin
               if (isSuperAdmin || isOperations)
                 _buildOperationsDossiersCard(),
@@ -72,7 +83,7 @@ class AdminDashboard extends StatelessWidget {
           ),
 
           const SizedBox(height: 40),
-          
+
           // --- ZONE DE CONTENU PRINCIPALE ---
           Container(
             width: double.infinity,
@@ -87,9 +98,9 @@ class AdminDashboard extends StatelessWidget {
                 const Icon(Icons.analytics_outlined, size: 80, color: Colors.grey),
                 const SizedBox(height: 20),
                 Text(
-                  isOperations 
-                    ? "Suivi opérationnel EasyLocation — Contrôle des attributions et validation terrain."
-                    : "Prêt pour l'analyse des données EasyLocation Enterprise",
+                  isOperations
+                      ? "Suivi opérationnel EasyLocation — Contrôle des attributions et validation terrain."
+                      : "Prêt pour l'analyse des données EasyLocation Enterprise",
                   style: const TextStyle(color: Colors.grey, fontSize: 18),
                   textAlign: TextAlign.center,
                 ),
@@ -176,7 +187,7 @@ class AdminDashboard extends StatelessWidget {
     required String title,
     required String value,
     required IconData icon,
-    required MaterialColor color, 
+    required MaterialColor color,
     int badgeCount = 0,
   }) {
     return Container(
@@ -233,9 +244,9 @@ class AdminDashboard extends StatelessWidget {
                 Text(
                   value,
                   style: TextStyle(
-                    fontSize: 16, 
-                    fontWeight: FontWeight.bold, 
-                    color: badgeCount > 0 ? color.shade900 : Colors.black87
+                    fontSize: 16,
+                    fontWeight: FontWeight.bold,
+                    color: badgeCount > 0 ? color.shade900 : Colors.black87,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),

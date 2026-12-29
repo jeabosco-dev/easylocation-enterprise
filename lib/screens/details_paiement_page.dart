@@ -18,13 +18,17 @@ import 'page_facture.dart';
 class DetailsPaiementPage extends StatefulWidget {
   final FormulairePublicationModel propriete;
   final OffrePack offre;
-  final double? partLocataire; 
+  final double? partLocataire;
+  final bool avanceBailleurActive;
+  final double? tauxRemiseLocatairePct;
 
   const DetailsPaiementPage({
     super.key,
     required this.propriete,
     required this.offre,
     this.partLocataire,
+    this.avanceBailleurActive = false,
+    this.tauxRemiseLocatairePct,
   });
 
   @override
@@ -35,6 +39,13 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
   bool useWallet = true;
   bool usePoints = false;
   bool _dialogShown = false;
+  late bool _avanceBailleurActive;
+
+  @override
+  void initState() {
+    super.initState();
+    _avanceBailleurActive = widget.avanceBailleurActive;
+  }
 
   // Récupération détaillée du wallet avec garde-fou sur l'expiration du bonus
   Future<Map<String, int>> _fetchWalletDetails(String uid) async {
@@ -42,18 +53,18 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
       final doc = await FirebaseFirestore.instance.collection('wallets').doc(uid).get();
       if (doc.exists && doc.data() != null) {
         final data = doc.data() as Map<String, dynamic>;
-        
+
         double balance = (data['balance'] as num? ?? 0.0).toDouble();
         double cashback = (data['cashback_balance'] as num? ?? 0.0).toDouble();
         double commission = (data['commission_balance'] as num? ?? 0.0).toDouble();
-        
+
         // --- GESTION DE L'EXPIRATION DU BONUS ---
         double bonus = (data['bonusBalance'] as num? ?? 0.0).toDouble();
         DateTime? expiry;
         if (data['bonusExpiryDate'] is Timestamp) {
           expiry = (data['bonusExpiryDate'] as Timestamp).toDate();
         }
-        
+
         // Si la date d'expiration est dépassée, on force le bonus à 0.0 pour les calculs
         if (expiry != null && DateTime.now().isAfter(expiry)) {
           bonus = 0.0;
@@ -79,15 +90,23 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
       context: context,
       barrierDismissible: false,
       builder: (context) => AlertDialog(
-        title: const Text("Session expirée", style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
-        content: const Text("Désolé, le temps imparti pour votre réservation est écoulé. La maison a été libérée."),
+        title: const Text(
+          "Session expirée",
+          style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold),
+        ),
+        content: const Text(
+          "Désolé, le temps imparti pour votre réservation est écoulé. La maison a été libérée.",
+        ),
         actions: [
           TextButton(
             onPressed: () {
-              context.read<BookingTimerProvider>().stopAndReset(); 
+              context.read<BookingTimerProvider>().stopAndReset();
               Navigator.of(context).popUntil((route) => route.isFirst);
             },
-            child: const Text("RETOUR À L'ACCUEIL", style: TextStyle(fontWeight: FontWeight.bold)),
+            child: const Text(
+              "RETOUR À L'ACCUEIL",
+              style: TextStyle(fontWeight: FontWeight.bold),
+            ),
           ),
         ],
       ),
@@ -98,7 +117,7 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
   Widget build(BuildContext context) {
     final userProvider = Provider.of<UserProfileProvider>(context);
     final userData = userProvider.userData;
-    final timerProvider = context.watch<BookingTimerProvider>(); 
+    final timerProvider = context.watch<BookingTimerProvider>();
 
     if (timerProvider.isExpired) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _handleTimeout(context));
@@ -115,14 +134,22 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
           return const Scaffold(body: Center(child: CircularProgressIndicator()));
         }
         final walletData = snapshot.data ?? {'balanceCents': 0, 'promosCents': 0};
-        return _buildPaymentUI(userData, walletData['balanceCents']!, walletData['promosCents']!);
+        return _buildPaymentUI(
+          userData,
+          walletData['balanceCents']!,
+          walletData['promosCents']!,
+        );
       },
     );
   }
 
   Widget _buildPaymentUI(var userData, int soldeBalanceCents, int soldeBonusCents) {
     final configService = Provider.of<ConfigService>(context, listen: false);
-    
+    final double tauxRemiseEffectif =
+        (widget.tauxRemiseLocatairePct != null && widget.tauxRemiseLocatairePct! > 0)
+            ? widget.tauxRemiseLocatairePct!
+            : configService.tauxRemiseAvanceBailleurPct;
+
     final calcul = CalculateurExpertise.calculerFacture(
       prixLoyer: widget.propriete.price ?? 0.0,
       comLocataire: widget.offre.comLocataire,
@@ -134,15 +161,20 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
       useWallet: useWallet,
       usePoints: usePoints,
       isLoyaltyActive: configService.isLoyaltyActive,
-      config: configService, 
+      config: configService,
+      avanceBailleurActive: _avanceBailleurActive,
+      tauxRemiseLocatairePct: tauxRemiseEffectif,
     );
 
-    int totalWalletCents = soldeBalanceCents + soldeBonusCents;
+    final int totalWalletCents = soldeBalanceCents + soldeBonusCents;
 
     return Scaffold(
       backgroundColor: const Color(0xFFF8F9FA),
       appBar: AppBar(
-        title: const Text("Finaliser la réservation", style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 16)),
+        title: const Text(
+          "Finaliser la réservation",
+          style: TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 16),
+        ),
         backgroundColor: Colors.white,
         elevation: 0,
         iconTheme: const IconThemeData(color: Colors.black),
@@ -154,13 +186,52 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildMiniCard([
-                _buildRow("Total Commission", "${UIUtils.formatCents(calcul.totalCommission)} \$"),
+                SwitchListTile(
+                  value: _avanceBailleurActive,
+                  activeColor: widget.offre.color,
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text(
+                    "Avancer la commission bailleur (optionnel)",
+                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                  ),
+                  subtitle: Text(
+                    _avanceBailleurActive
+                        ? "Remise -${tauxRemiseEffectif.toStringAsFixed(0)}% appliquée (-${UIUtils.formatCents(calcul.remiseLocataire)} \$)"
+                        : "Débloquez -${tauxRemiseEffectif.toStringAsFixed(0)}% sur vos frais de service",
+                    style: const TextStyle(fontSize: 11),
+                  ),
+                  onChanged: (val) => setState(() => _avanceBailleurActive = val),
+                ),
+                const Divider(),
+                _buildRow(
+                  "Frais de service locataire",
+                  "${UIUtils.formatCents(calcul.partLocataireBrute)} \$",
+                ),
+                if (_avanceBailleurActive) ...[
+                  _buildRow(
+                    "Remise avance (-${tauxRemiseEffectif.toStringAsFixed(0)}%)",
+                    "- ${UIUtils.formatCents(calcul.remiseLocataire)} \$",
+                    color: Colors.green.shade800,
+                  ),
+                  _buildRow(
+                    "Avance commission bailleur",
+                    "+ ${UIUtils.formatCents(calcul.avanceBailleurAppliquee)} \$",
+                  ),
+                ],
+                _buildRow(
+                  "Total facturé",
+                  "${UIUtils.formatCents(calcul.totalCommission)} \$",
+                  isPrimary: true,
+                ),
                 if (configService.isLoyaltyActive && (userData.pointsLoyalty ?? 0) > 0) ...[
                   const SizedBox(height: 8),
                   SwitchListTile(
                     value: usePoints,
                     activeColor: Colors.orange,
-                    title: Text("Utiliser mes ${userData.pointsLoyalty} pts", style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold)),
+                    title: Text(
+                      "Utiliser mes ${userData.pointsLoyalty} pts",
+                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                    ),
                     onChanged: (val) => setState(() => usePoints = val),
                   ),
                 ],
@@ -169,16 +240,31 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
                   SwitchListTile(
                     value: useWallet,
                     activeColor: Colors.green,
-                    title: const Text("Paiement Wallet", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-                    subtitle: Text("Applique ${UIUtils.formatCents(calcul.montantWalletApplique)} \$", style: const TextStyle(fontSize: 11)),
+                    title: const Text(
+                      "Paiement Wallet",
+                      style: TextStyle(fontWeight: FontWeight.bold, fontSize: 13),
+                    ),
+                    subtitle: Text(
+                      "Applique ${UIUtils.formatCents(calcul.montantWalletApplique)} \$",
+                      style: const TextStyle(fontSize: 11),
+                    ),
                     onChanged: (val) => setState(() => useWallet = val),
                   ),
                 ],
                 const Divider(),
-                _buildRow("Net à payer", "${UIUtils.formatCents(calcul.resteAPayer)} \$", isPrimary: true, color: calcul.resteAPayer == 0 ? Colors.green : widget.offre.color),
+                _buildRow(
+                  "Net à payer",
+                  "${UIUtils.formatCents(calcul.resteAPayer)} \$",
+                  isPrimary: true,
+                  color: calcul.resteAPayer == 0 ? Colors.green : widget.offre.color,
+                ),
               ]),
               const SizedBox(height: 20),
-              _buildInfoBailleur(calcul.resteAPayerBailleur),
+              _buildInfoBailleur(
+                resteBailleurCents: calcul.resteAPayerBailleur,
+                avanceActive: _avanceBailleurActive,
+                partBailleurDueCents: calcul.partBailleurDue,
+              ),
               const SizedBox(height: 40),
               _buildBoutonValidation(context, calcul),
             ],
@@ -193,9 +279,15 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
       width: double.infinity,
       height: 62,
       child: ElevatedButton(
-        style: ElevatedButton.styleFrom(backgroundColor: calcul.resteAPayer == 0 ? Colors.green : widget.offre.color, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16))),
+        style: ElevatedButton.styleFrom(
+          backgroundColor: calcul.resteAPayer == 0 ? Colors.green : widget.offre.color,
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        ),
         onPressed: () => _procederAuVerrouillage(context, calcul),
-        child: Text(calcul.resteAPayer == 0 ? "CONFIRMER LA RÉSERVATION" : "CONFIRMER ET PAYER", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+        child: Text(
+          calcul.resteAPayer == 0 ? "CONFIRMER LA RÉSERVATION" : "CONFIRMER ET PAYER",
+          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+        ),
       ),
     );
   }
@@ -203,15 +295,26 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
   Future<void> _procederAuVerrouillage(BuildContext context, CalculPaiement calcul) async {
     final propertyId = widget.propriete.id;
     if (propertyId == null) return;
-    
+
     final userProvider = context.read<UserProfileProvider>();
     final timerProvider = context.read<BookingTimerProvider>();
+    final configService = context.read<ConfigService>();
     final userData = userProvider.userData!;
-    
-    showDialog(context: context, barrierDismissible: false, builder: (c) => const Center(child: CircularProgressIndicator()));
-    
+
+    final double tauxRemiseEffectif =
+        (widget.tauxRemiseLocatairePct != null && widget.tauxRemiseLocatairePct! > 0)
+            ? widget.tauxRemiseLocatairePct!
+            : configService.tauxRemiseAvanceBailleurPct;
+
+    showDialog(
+      context: context,
+      barrierDismissible: false,
+      builder: (c) => const Center(child: CircularProgressIndicator()),
+    );
+
     try {
-      final int lockTimestamp = await PropertyService().verrouillerTemporairement(propertyId, userData.uid);
+      final int lockTimestamp =
+          await PropertyService().verrouillerTemporairement(propertyId, userData.uid);
       timerProvider.startTimer(propertyId, lockTimestamp, null);
 
       // --- Calcul de la garantie ---
@@ -226,37 +329,44 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
         telClient: userData.telephone ?? "",
         refMaison: widget.propriete.referenceUnique ?? '',
         loyer: widget.propriete.price ?? 0.0,
-        
+
         // Nouveaux champs pour la traçabilité financière
         nbMoisGarantie: nbMoisGarantie,
         montantGarantieTotal: totalGarantie,
-        
+
         // Localisation
         province: widget.propriete.province,
         ville: widget.propriete.ville,
         commune: widget.propriete.commune,
-        
+
         // Mapping bailleur et éligibilité
         nomBailleur: "${widget.propriete.prenomProprietaire} ${widget.propriete.nomProprietaire}",
         telBailleur: widget.propriete.telephoneProprietaire ?? "Non renseigné",
-        
+
         // Mapping spécifique pour la logique de promotion
         categorieBien: widget.propriete.typeBien,
         categorieEligible: widget.propriete.typeBien,
-        typeService: "LOCATION", 
+        typeService: "LOCATION",
         serviceEligible: "LOCATION",
-        
+
         nomOffre: widget.offre.titre,
         comLocatairePercent: widget.offre.comLocataire,
         comBailleurPercent: widget.offre.comBailleur,
-        
-        // Transmission de la part locataire dynamique convertie en dollars
+
+        // Part locataire nette (après remise si Option B) convertie en dollars
         partLocataire: FinancialHelper.fromCents(calcul.partLocataire),
-        
+
         montantWallet: FinancialHelper.fromCents(calcul.montantWalletApplique),
         montantExterne: FinancialHelper.fromCents(calcul.resteAPayer),
         montantCashback: usePoints ? (userData.pointsLoyalty ?? 0).toDouble() : 0.0,
         totalNetUSD: FinancialHelper.fromCents(calcul.totalCommission),
+
+        // Champs Option A / Option B alignés avec FactureModel
+        avanceBailleurActive: _avanceBailleurActive,
+        tauxRemiseLocatairePct: _avanceBailleurActive ? tauxRemiseEffectif : 0.0,
+        remiseLocataireUSD: FinancialHelper.fromCents(calcul.remiseLocataire),
+        avanceBailleurUSD: FinancialHelper.fromCents(calcul.avanceBailleurAppliquee),
+        partBailleurDueUSD: FinancialHelper.fromCents(calcul.partBailleurDue),
       );
 
       // 2. Navigation directe vers la page de facture (tunnel court)
@@ -279,14 +389,31 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
     }
   }
 
-  Widget _buildInfoBailleur(int resteBailleurCents) => Container(padding: const EdgeInsets.all(16), decoration: BoxDecoration(color: Colors.green.shade50, borderRadius: BorderRadius.circular(12)), child: Text("Le jour de la remise des clés, vous ne verserez que ${UIUtils.formatCents(resteBailleurCents)} \$ au bailleur.", style: TextStyle(fontSize: 11, color: Colors.green.shade900)));
-  
+  Widget _buildInfoBailleur({
+    required int resteBailleurCents,
+    required bool avanceActive,
+    required int partBailleurDueCents,
+  }) =>
+      Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: Colors.green.shade50,
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Text(
+          avanceActive
+              ? "Le jour de la remise des clés, vous ne verserez que ${UIUtils.formatCents(resteBailleurCents)} \$ au bailleur (avance déjà déduite)."
+              : "Le jour de la remise des clés, vous verserez ${UIUtils.formatCents(resteBailleurCents)} \$ au bailleur. Sa commission (${UIUtils.formatCents(partBailleurDueCents)} \$) reste à régler côté bailleur.",
+          style: TextStyle(fontSize: 11, color: Colors.green.shade900),
+        ),
+      );
+
   Widget _buildMiniCard(List<Widget> children) => Container(
         decoration: BoxDecoration(
-          color: Colors.white, 
-          borderRadius: BorderRadius.circular(16), 
-          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10)]
-        ), 
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(16),
+          boxShadow: const [BoxShadow(color: Colors.black12, blurRadius: 10)],
+        ),
         child: Material(
           color: Colors.transparent,
           borderRadius: BorderRadius.circular(16),
@@ -297,5 +424,27 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
         ),
       );
 
-  Widget _buildRow(String label, String value, {bool isPrimary = false, Color? color}) => Padding(padding: const EdgeInsets.symmetric(vertical: 8), child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [Text(label, style: TextStyle(fontSize: 14, fontWeight: isPrimary ? FontWeight.bold : FontWeight.normal)), Text(value, style: TextStyle(fontSize: isPrimary ? 16 : 14, fontWeight: FontWeight.bold, color: color))]));
+  Widget _buildRow(String label, String value, {bool isPrimary = false, Color? color}) => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 8),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              label,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: isPrimary ? FontWeight.bold : FontWeight.normal,
+              ),
+            ),
+            Text(
+              value,
+              style: TextStyle(
+                fontSize: 14,
+                fontWeight: FontWeight.bold,
+                color: color,
+              ),
+            ),
+          ],
+        ),
+      );
 }

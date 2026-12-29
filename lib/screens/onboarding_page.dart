@@ -1,4 +1,6 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:play_install_referrer/play_install_referrer.dart';
 import '../widgets/widget_de_pied_de_page.dart';
@@ -49,11 +51,25 @@ class _OnboardingPageState extends State<OnboardingPage> with SingleTickerProvid
       } else {
         String? rawReferralString;
 
-        try {
-          final details = await PlayInstallReferrer.installReferrer;
-          rawReferralString = details.installReferrer;
-        } catch (e) {
-          debugPrint('⚠️ Lecture Play Install Referrer : $e');
+        if (!kIsWeb && defaultTargetPlatform == TargetPlatform.android) {
+          try {
+            final details = await PlayInstallReferrer.installReferrer;
+            rawReferralString = details.installReferrer;
+          } on MissingPluginException {
+            debugPrint(
+              'ℹ️ [REFERRAL] play_install_referrer non enregistré sur ce build.',
+            );
+          } on PlatformException catch (e) {
+            debugPrint(
+              'ℹ️ [REFERRAL] Erreur plateforme referrer (${e.code}) : ${e.message}',
+            );
+          } catch (e) {
+            debugPrint('ℹ️ [REFERRAL] Lecture referrer ignorée : $e');
+          }
+        } else {
+          debugPrint(
+            'ℹ️ [REFERRAL] Play Install Referrer ignoré (plateforme non-Android ou Web).',
+          );
         }
 
         // 🔍 Journal de diagnostic 1 : État brut du referrer reçu

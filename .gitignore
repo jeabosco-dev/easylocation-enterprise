@@ -59,3 +59,5 @@ ios/Runner/GoogleService-Info.plist
 
 android/build/
 build/
+
+*.hprof

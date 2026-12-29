@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../models/promotion_model.dart';
 import '../../models/facture_model.dart';
-import '../../models/user_model.dart'; // Import corrigé
+import '../../models/user_model.dart';
 import '../../services/config_service.dart';
 import '../../services/promotion_validation_service.dart';
 import '../../utils/ui_utils.dart';
@@ -10,7 +10,7 @@ import '../../utils/ui_utils.dart';
 class FacturePromoWidget extends StatefulWidget {
   final double totalBase;
   final FactureModel facture;
-  final UserModel utilisateur; // Type corrigé
+  final UserModel utilisateur;
   final Function(double newTotal, PromotionModel? promo) onPromoApplied;
 
   const FacturePromoWidget({
@@ -30,14 +30,23 @@ class _FacturePromoWidgetState extends State<FacturePromoWidget> {
   PromotionModel? _appliedPromo;
   bool _isValidating = false;
 
-  void _applyPromo() async {
-    if (_promoController.text.isEmpty) return;
+  @override
+  void dispose() {
+    _promoController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _applyPromo() async {
+    final code = _promoController.text.trim();
+    if (code.isEmpty) return;
 
     setState(() => _isValidating = true);
-    
+
     // 1. Récupération simple de la promo depuis le service config
     final config = context.read<ConfigService>();
-    final promo = await config.checkSpecificPromo(_promoController.text);
+    final promo = await config.checkSpecificPromo(code);
+
+    if (!mounted) return;
 
     if (promo != null) {
       // 2. Validation métier déléguée au service dédié
@@ -52,18 +61,20 @@ class _FacturePromoWidgetState extends State<FacturePromoWidget> {
         double reduction = promo.calculerRemise(widget.totalBase);
         reduction = reduction > widget.totalBase ? widget.totalBase : reduction;
 
-        setState(() => _appliedPromo = promo);
+        setState(() {
+          _appliedPromo = promo;
+          _isValidating = false;
+        });
         widget.onPromoApplied(widget.totalBase - reduction, promo);
         UIUtils.showSnackBar(context, "Code promo appliqué avec succès !");
       } else {
-        // Affichage du message spécifique renvoyé par la validation métier
+        setState(() => _isValidating = false);
         UIUtils.showSnackBar(context, validation.message, isError: true);
       }
     } else {
+      setState(() => _isValidating = false);
       UIUtils.showSnackBar(context, "Code promo inexistant.", isError: true);
     }
-    
-    setState(() => _isValidating = false);
   }
 
   @override
@@ -83,16 +94,20 @@ class _FacturePromoWidgetState extends State<FacturePromoWidget> {
             Expanded(
               child: Text(
                 "Code ${_appliedPromo!.code} appliqué",
-                style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  color: Colors.green,
+                ),
               ),
             ),
             IconButton(
               icon: const Icon(Icons.close, size: 18),
               onPressed: () {
+                _promoController.clear();
                 setState(() => _appliedPromo = null);
                 widget.onPromoApplied(widget.totalBase, null);
               },
-            )
+            ),
           ],
         ),
       );
@@ -108,7 +123,9 @@ class _FacturePromoWidgetState extends State<FacturePromoWidget> {
               textCapitalization: TextCapitalization.characters,
               decoration: InputDecoration(
                 hintText: "Code promo",
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(8)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
                 contentPadding: const EdgeInsets.symmetric(horizontal: 12),
               ),
             ),
@@ -122,10 +139,19 @@ class _FacturePromoWidgetState extends State<FacturePromoWidget> {
             style: ElevatedButton.styleFrom(
               backgroundColor: const Color(0xFF1E5D8F),
               foregroundColor: Colors.white,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
             child: _isValidating
-                ? const SizedBox(width: 20, height: 20, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2))
+                ? const SizedBox(
+                    width: 20,
+                    height: 20,
+                    child: CircularProgressIndicator(
+                      color: Colors.white,
+                      strokeWidth: 2,
+                    ),
+                  )
                 : const Text("Appliquer"),
           ),
         ),
