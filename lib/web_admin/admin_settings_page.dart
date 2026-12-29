@@ -8,6 +8,7 @@ import 'package:easylocation_mvp/widgets/admin/location_editor_widget.dart';
 import 'package:easylocation_mvp/widgets/admin/category_editor_widget.dart';
 import 'package:easylocation_mvp/widgets/admin/wallet_limit_settings_widget.dart';
 import 'package:easylocation_mvp/widgets/admin/app_update_settings_widget.dart';
+import 'package:easylocation_mvp/widgets/admin/advance_bailleur_settings_widget.dart';
 
 class AdminSettingsPage extends StatefulWidget {
   const AdminSettingsPage({super.key});
@@ -32,9 +33,6 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
   // 2. Taux & Frais
   final TextEditingController _tauxUsdController = TextEditingController();
   final TextEditingController _refundFeeController = TextEditingController();
-  final TextEditingController _advanceBailleurDiscountController =
-      TextEditingController(text: "5.0");
-  bool _isAdvanceBailleurDefault = false;
 
   // 3. ✅ MARKETING (Bienvenue, Parrainage & Fidélité)
   bool _isWelcomeBonusActive = false;
@@ -63,7 +61,7 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
   Map<String, TextEditingController> paymentNameControllers = {};
 
   // 5. Services Upsell
- List<Map<String, dynamic>> upsellServiceControllers = [];
+  List<Map<String, dynamic>> upsellServiceControllers = [];
 
   bool _isLoading = true;
 
@@ -83,19 +81,6 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
           _tauxUsdController.text = data['taux_usd_cdf']?.toString() ?? "2500";
           _refundFeeController.text =
               data['refund_service_fee']?.toString() ?? "5.0";
-
-          // ✅ Chargement Remise Avance Bailleur (Option A / Option B)
-          if (data['advance_bailleur_config'] != null) {
-            final abc =
-                Map<String, dynamic>.from(data['advance_bailleur_config']);
-            _advanceBailleurDiscountController.text =
-                (abc['discount_percent'] ?? 5.0).toString();
-            _isAdvanceBailleurDefault = abc['default_enabled'] ?? false;
-          } else {
-            _advanceBailleurDiscountController.text =
-                (data['advance_bailleur_discount_percent'] ?? 5.0).toString();
-            _isAdvanceBailleurDefault = false;
-          }
 
           // ✅ Chargement Bonus de Bienvenue
           if (data['welcome_bonus'] != null) {
@@ -158,7 +143,11 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
           }
 
           if (data['upsell_services'] != null) {
-            List<dynamic> services = data['upsell_services'];
+            List<Map<String, dynamic>> services =
+    (data['upsell_services'] as List<dynamic>? ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+
             upsellServiceControllers = services.map((s) {
               return {
                 'id': s['id'] ?? '',
@@ -187,10 +176,6 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
     setState(() => _isLoading = true);
 
     try {
-      final double avanceDiscountPct =
-          (double.tryParse(_advanceBailleurDiscountController.text) ?? 5.0)
-              .clamp(0.0, 30.0);
-
       Map<String, dynamic> updatedExpertise = {};
       bailleurControllers.forEach((niveau, controller) {
         updatedExpertise[niveau] = {
@@ -210,6 +195,7 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
       });
 
       List<Map<String, dynamic>> updatedUpsell =
+      
           upsellServiceControllers.map((s) {
         return {
           'id': s['id'],
@@ -226,13 +212,6 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
       await _firestore.collection('settings').doc('app_config').set({
         'taux_usd_cdf': double.tryParse(_tauxUsdController.text) ?? 2500.0,
         'refund_service_fee': double.tryParse(_refundFeeController.text) ?? 5.0,
-
-        // ✅ SAUVEGARDE REMISE AVANCE BAILLEUR (Option A / Option B)
-        'advance_bailleur_config': {
-          'discount_percent': avanceDiscountPct,
-          'default_enabled': _isAdvanceBailleurDefault,
-        },
-        'advance_bailleur_discount_percent': avanceDiscountPct,
 
         'welcome_bonus': {
           'is_active': _isWelcomeBonusActive,
@@ -507,32 +486,10 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
               _buildField(_refundFeeController, "Frais de Service (Retrait \$)",
                   Icons.payments, 350,
                   isNumeric: true),
-              _buildField(
-                _advanceBailleurDiscountController,
-                "Remise avance commission bailleur (%)",
-                Icons.percent,
-                350,
-                isNumeric: true,
-              ),
             ],
           ),
           const SizedBox(height: 24),
-          Card(
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(12),
-              side: BorderSide(color: Colors.grey.shade300),
-            ),
-            child: SwitchListTile(
-              title: const Text("Activer l'avance bailleur par défaut"),
-              subtitle: const Text(
-                "Si activé, l'option d'avance avec remise est pré-cochée sur le rapport d'expertise (borné de 0% à 30%).",
-              ),
-              value: _isAdvanceBailleurDefault,
-              onChanged: (val) =>
-                  setState(() => _isAdvanceBailleurDefault = val),
-            ),
-          ),
+          const AdvanceBailleurSettingsWidget(),
         ],
       ),
     );
@@ -636,7 +593,6 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
     _idNatController.dispose();
     _tauxUsdController.dispose();
     _refundFeeController.dispose();
-    _advanceBailleurDiscountController.dispose();
     _welcomeAmountController.dispose();
     _welcomeDurationController.dispose();
     _referrerRewardController.dispose();

@@ -49,7 +49,9 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
     super.didChangeDependencies();
     if (!_initializedDefaultOption) {
       final config = Provider.of<ConfigService>(context, listen: false);
-      _avanceBailleurActive = config.isAdvanceBailleurActiveDefault;
+      _avanceBailleurActive = config.isAdvanceBailleurEnabled
+          ? config.isAdvanceBailleurActiveDefault
+          : false;
       _initializedDefaultOption = true;
     }
   }
@@ -83,6 +85,7 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
   _ResumeFinancierOptionnel _calculerResume({
     required BuildContext context,
     required OffrePack offre,
+    required bool avanceEffectiveActive,
     required double tauxRemisePct,
   }) {
     final config = Provider.of<ConfigService>(context, listen: false);
@@ -101,8 +104,8 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
       usePoints: false,
       isLoyaltyActive: false,
       config: config,
-      avanceBailleurActive: _avanceBailleurActive,
-      tauxRemiseLocatairePct: tauxRemisePct,
+      avanceBailleurActive: avanceEffectiveActive,
+      tauxRemiseLocatairePct: avanceEffectiveActive ? tauxRemisePct : 0.0,
     );
 
     final int partLocBruteCents = calcul.partLocataireBrute;
@@ -128,7 +131,12 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
     final configService = Provider.of<ConfigService>(context);
     final Map<String, dynamic> tauxConfig = configService.tauxExpertise;
     final String companyName = configService.companyInfo['name'] ?? "EasyLocation";
-    final double tauxRemisePct = configService.tauxRemiseAvanceBailleurPct;
+
+    final bool optionAvanceDisponible = configService.isAdvanceBailleurEnabled;
+    final bool avanceEffectiveActive =
+        optionAvanceDisponible && _avanceBailleurActive;
+    final double tauxRemisePct =
+        optionAvanceDisponible ? configService.tauxRemiseAvanceBailleurPct : 0.0;
 
     final propertyTemporaire = Property.fromMap(
       widget.propriete.toMap(
@@ -155,6 +163,7 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
     final resume = _calculerResume(
       context: context,
       offre: offre,
+      avanceEffectiveActive: avanceEffectiveActive,
       tauxRemisePct: tauxRemisePct,
     );
 
@@ -181,6 +190,8 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
                     offre,
                     companyName,
                     resume,
+                    optionAvanceDisponible,
+                    avanceEffectiveActive,
                     tauxRemisePct,
                   ),
                   const SizedBox(height: 30),
@@ -197,6 +208,7 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
         context,
         offre,
         resume,
+        avanceEffectiveActive,
         tauxRemisePct,
       ),
     );
@@ -218,8 +230,9 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
 
   Widget _buildSelecteurOptionAvance(
     OffrePack offre,
-    _ResumeFinancierOptionnel resume,
+    bool avanceEffectiveActive,
     double tauxRemisePct,
+    String montantRemiseFormate,
   ) {
     return Container(
       padding: const EdgeInsets.all(12),
@@ -240,14 +253,16 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  "Économisez ${tauxRemisePct.toStringAsFixed(0)}% sur vos frais de service (-${UIUtils.formatCents(resume.remiseCents)}\$)",
+                  avanceEffectiveActive
+                      ? "Remise ${tauxRemisePct.toStringAsFixed(0)}% appliquée (-$montantRemiseFormate\$)"
+                      : "Économisez ${tauxRemisePct.toStringAsFixed(0)}% sur vos frais de service (-$montantRemiseFormate\$)",
                   style: TextStyle(fontSize: 11, color: Colors.grey.shade800),
                 ),
               ],
             ),
           ),
           Switch(
-            value: _avanceBailleurActive,
+            value: avanceEffectiveActive,
             activeColor: offre.color,
             onChanged: (val) {
               setState(() => _avanceBailleurActive = val);
@@ -263,8 +278,16 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
     OffrePack offre,
     String companyName,
     _ResumeFinancierOptionnel resume,
+    bool optionAvanceDisponible,
+    bool avanceEffectiveActive,
     double tauxRemisePct,
   ) {
+    final int remisePotentielleCents =
+        (resume.partLocBruteCents * (tauxRemisePct / 100.0)).round();
+    final String montantRemiseFormate = UIUtils.formatCents(
+      avanceEffectiveActive ? resume.remiseCents : remisePotentielleCents,
+    );
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -272,8 +295,15 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
           "DÉTAILS DE VOTRE RÉSERVATION",
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 1.1),
         ),
-        const SizedBox(height: 12),
-        _buildSelecteurOptionAvance(offre, resume, tauxRemisePct),
+        if (optionAvanceDisponible) ...[
+          const SizedBox(height: 12),
+          _buildSelecteurOptionAvance(
+            offre,
+            avanceEffectiveActive,
+            tauxRemisePct,
+            montantRemiseFormate,
+          ),
+        ],
         const SizedBox(height: 15),
         Container(
           padding: const EdgeInsets.all(15),
@@ -293,7 +323,7 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
                 "Frais de service (${offre.comLocataire}% du 1er mois)",
                 "+ ${UIUtils.formatCents(resume.partLocBruteCents)}\$",
               ),
-              if (_avanceBailleurActive) ...[
+              if (avanceEffectiveActive) ...[
                 _ligneCalcul(
                   "Remise fidélité avance (-${tauxRemisePct.toStringAsFixed(0)}%)",
                   "- ${UIUtils.formatCents(resume.remiseCents)}\$",
@@ -313,7 +343,7 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
                 ),
               ),
               const SizedBox(height: 12),
-              if (_avanceBailleurActive) ...[
+              if (avanceEffectiveActive) ...[
                 _ligneCalcul(
                   "Avance sur Garantie Locative (${offre.comBailleur}%)",
                   "+ ${UIUtils.formatCents(resume.avanceBailleurCents)}\$",
@@ -343,7 +373,9 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    "Vous réglez uniquement vos frais de service. La commission du bailleur (${UIUtils.formatCents(resume.partBailRestanteBailleurCents)}\$) reste à la charge du propriétaire.",
+                    optionAvanceDisponible
+                        ? "Vous réglez uniquement vos frais de service. Activez l'option ci-dessus pour économiser $montantRemiseFormate\$."
+                        : "Vous réglez uniquement vos frais de service.",
                     style: TextStyle(
                       fontSize: 11,
                       color: Colors.grey.shade800,
@@ -403,7 +435,7 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
                 "Garantie totale (${resume.moisGarantie} mois)",
                 "${UIUtils.formatCents(resume.garantieTotaleCents)}\$",
               ),
-              if (_avanceBailleurActive && resume.avanceBailleurCents > 0)
+              if (avanceEffectiveActive && resume.avanceBailleurCents > 0)
                 _ligneCalcul(
                   "Soustraction de votre avance",
                   "- ${UIUtils.formatCents(resume.avanceBailleurCents)}\$",
@@ -459,6 +491,7 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
     BuildContext context,
     OffrePack offre,
     _ResumeFinancierOptionnel resume,
+    bool avanceEffectiveActive,
     double tauxRemisePct,
   ) {
     return Container(
@@ -484,9 +517,9 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
                   propriete: widget.propriete,
                   offre: offre,
                   partLocataire: FinancialHelper.fromCents(resume.partLocNetteCents),
-                  avanceBailleurActive: _avanceBailleurActive,
+                  avanceBailleurActive: avanceEffectiveActive,
                   tauxRemiseLocatairePct:
-                      _avanceBailleurActive ? tauxRemisePct : 0.0,
+                      avanceEffectiveActive ? tauxRemisePct : 0.0,
                 ),
               ),
             );

@@ -18,12 +18,14 @@ class ConfigService extends ChangeNotifier {
   double walletLimitPercentage = 0.25; // ✅ Variable pour la règle des 25%
 
   // ✅ VARIABLES AVANCE COMMISSION BAILLEUR (Option A / Option B)
+  bool isAdvanceBailleurEnabled = true; // Kill switch global (backoffice)
   double advanceBailleurDiscountPercent = 5.0;
   bool isAdvanceBailleurActiveDefault = false;
 
-  /// Taux de remise borné (0% à 30%) piloté par le backoffice.
-  double get tauxRemiseAvanceBailleurPct =>
-      advanceBailleurDiscountPercent.clamp(0.0, 30.0);
+  /// Taux de remise borné (0% à 30%) piloté par le backoffice ; 0.0 si l'option est suspendue.
+  double get tauxRemiseAvanceBailleurPct => isAdvanceBailleurEnabled
+      ? advanceBailleurDiscountPercent.clamp(0.0, 30.0)
+      : 0.0;
 
   // ✅ VARIABLES STATISTIQUES COMMUNAUTAIRES
   int totalLocataires = 0;
@@ -170,15 +172,18 @@ class ConfigService extends ChangeNotifier {
     walletLimitPercentage =
         (data['wallet_limit_percentage'] as num?)?.toDouble() ?? 0.25;
 
-    // ✅ Lecture du taux de remise & activation par défaut de l'avance bailleur
+    // ✅ Lecture kill switch, taux de remise & activation par défaut de l'avance bailleur
     if (data['advance_bailleur_config'] != null) {
       final abc = Map<String, dynamic>.from(data['advance_bailleur_config']);
+      isAdvanceBailleurEnabled = abc['enabled'] as bool? ?? true;
       advanceBailleurDiscountPercent =
           (abc['discount_percent'] as num?)?.toDouble() ??
               advanceBailleurDiscountPercent;
-      isAdvanceBailleurActiveDefault =
-          abc['default_enabled'] as bool? ?? isAdvanceBailleurActiveDefault;
+      isAdvanceBailleurActiveDefault = isAdvanceBailleurEnabled
+          ? (abc['default_enabled'] as bool? ?? false)
+          : false;
     } else if (data['advance_bailleur_discount_percent'] != null) {
+      isAdvanceBailleurEnabled = true;
       advanceBailleurDiscountPercent =
           (data['advance_bailleur_discount_percent'] as num).toDouble();
     }

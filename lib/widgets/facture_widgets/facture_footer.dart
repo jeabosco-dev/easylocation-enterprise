@@ -77,13 +77,9 @@ class FactureFooter extends StatelessWidget {
             : (garantieTotale - avanceEnregistree).clamp(0.0, double.infinity))
         : garantieTotale;
 
-    final double partBailleurDue = facture.partBailleurDueUSD > 0
-        ? facture.partBailleurDueUSD
-        : facture.commissionBailleurUSD;
-
     final String messageSolde = facture.avanceBailleurActive
         ? "Avance sur Garantie Locative de \$ ${UIUtils.formatPrice(avanceEnregistree, decimalDigits: 2)} enregistrée auprès du bailleur. Il vous restera à régler \$ ${UIUtils.formatPrice(soldeBailleur, decimalDigits: 2)} sur place lors de la remise des clés."
-        : "Aucune avance déduite sur votre garantie : \$ ${UIUtils.formatPrice(garantieTotale, decimalDigits: 2)} restent à régler au bailleur lors de la remise des clés. Sa commission (\$ ${UIUtils.formatPrice(partBailleurDue, decimalDigits: 2)}) reste à recouvrer côté bailleur.";
+        : "Aucune avance déduite : \$ ${UIUtils.formatPrice(garantieTotale, decimalDigits: 2)} restent à régler au bailleur lors de la remise des clés.";
 
     return Container(
       padding: const EdgeInsets.all(16),

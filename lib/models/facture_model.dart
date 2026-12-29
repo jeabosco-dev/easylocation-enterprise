@@ -248,8 +248,14 @@ class FactureModel {
   double get commissionBailleurUSD => _round(loyer * (comBailleurPercent / 100));
 
   double get commissionLocataireNetteUSD {
-    final double base = partLocataire ?? commissionLocataireUSD;
-    final double net = avanceBailleurActive ? (base - remiseLocataireUSD) : base;
+    // Si partLocataire est renseigné, il est déjà net de la remise d'avance :
+    // ne pas retrancher remiseLocataireUSD une seconde fois.
+    if (partLocataire != null) {
+      return partLocataire! < 0 ? 0.0 : _round(partLocataire!);
+    }
+    final double net = avanceBailleurActive
+        ? (commissionLocataireUSD - remiseLocataireUSD)
+        : commissionLocataireUSD;
     return net < 0 ? 0.0 : _round(net);
   }
 
@@ -383,7 +389,9 @@ class FactureModel {
       montantWallet: (map[FactureFields.montantWallet] ?? 0.0).toDouble(),
       montantExterne: (map[FactureFields.montantExterne] ?? 0.0).toDouble(),
       montantCashback: (map[FactureFields.montantCashback] ?? 0.0).toDouble(),
-      partLocataire: (map['partLocataire'] ?? 0.0).toDouble(),
+      partLocataire: map['partLocataire'] != null
+          ? (map['partLocataire'] as num).toDouble()
+          : null,
       fromWallet: (map['fromWallet'] ?? 0.0).toDouble(),
       fromBonus: (map['fromBonus'] ?? 0.0).toDouble(),
       fromCashback: (map['fromCashback'] ?? 0.0).toDouble(),

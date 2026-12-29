@@ -220,7 +220,7 @@ class _FacturePageState extends State<FacturePage> {
           Text(
             active
                 ? "Remise avance : -\$ ${UIUtils.formatPrice(facture.remiseLocataireUSD, decimalDigits: 2)} • Garantie nette à remettre au bailleur : \$ ${UIUtils.formatPrice(facture.garantieNetteBailleurUSD, decimalDigits: 2)}."
-                : "Garantie à remettre au bailleur : \$ ${UIUtils.formatPrice(facture.montantGarantieTotal, decimalDigits: 2)} • Commission bailleur à recouvrer côté bailleur : \$ ${UIUtils.formatPrice(facture.partBailleurDueUSD > 0 ? facture.partBailleurDueUSD : facture.commissionBailleurUSD, decimalDigits: 2)}.",
+                : "Garantie à remettre au bailleur : \$ ${UIUtils.formatPrice(facture.montantGarantieTotal, decimalDigits: 2)}.",
             style: const TextStyle(fontSize: 11, color: Colors.black87),
           ),
         ],

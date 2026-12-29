@@ -48,7 +48,7 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
   }
 
   // Récupération détaillée du wallet avec garde-fou sur l'expiration du bonus
-  Future<Map<String, int>> _fetchWalletDetails(String uid) async {
+  Future<Map<String, dynamic>> _fetchWalletDetails(String uid) async {
     try {
       final doc = await FirebaseFirestore.instance.collection('wallets').doc(uid).get();
       if (doc.exists && doc.data() != null) {
@@ -127,7 +127,7 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
       return const Scaffold(body: Center(child: Text("Utilisateur non connecté")));
     }
 
-    return FutureBuilder<Map<String, int>>(
+    return FutureBuilder<Map<String, dynamic>>(
       future: _fetchWalletDetails(userData.uid),
       builder: (context, snapshot) {
         if (snapshot.connectionState == ConnectionState.waiting) {
@@ -145,10 +145,14 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
 
   Widget _buildPaymentUI(var userData, int soldeBalanceCents, int soldeBonusCents) {
     final configService = Provider.of<ConfigService>(context, listen: false);
-    final double tauxRemiseEffectif =
-        (widget.tauxRemiseLocatairePct != null && widget.tauxRemiseLocatairePct! > 0)
+    final bool optionAvanceDisponible = configService.isAdvanceBailleurEnabled;
+    final bool avanceEffectiveActive =
+        optionAvanceDisponible && _avanceBailleurActive;
+    final double tauxRemiseEffectif = avanceEffectiveActive
+        ? ((widget.tauxRemiseLocatairePct != null && widget.tauxRemiseLocatairePct! > 0)
             ? widget.tauxRemiseLocatairePct!
-            : configService.tauxRemiseAvanceBailleurPct;
+            : configService.tauxRemiseAvanceBailleurPct)
+        : 0.0;
 
     final calcul = CalculateurExpertise.calculerFacture(
       prixLoyer: widget.propriete.price ?? 0.0,
@@ -162,7 +166,7 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
       usePoints: usePoints,
       isLoyaltyActive: configService.isLoyaltyActive,
       config: configService,
-      avanceBailleurActive: _avanceBailleurActive,
+      avanceBailleurActive: avanceEffectiveActive,
       tauxRemiseLocatairePct: tauxRemiseEffectif,
     );
 
@@ -186,28 +190,30 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               _buildMiniCard([
-                SwitchListTile(
-                  value: _avanceBailleurActive,
-                  activeColor: widget.offre.color,
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text(
-                    "Avancer la commission bailleur (optionnel)",
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                if (optionAvanceDisponible) ...[
+                  SwitchListTile(
+                    value: avanceEffectiveActive,
+                    activeColor: widget.offre.color,
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text(
+                      "Avancer la commission bailleur (optionnel)",
+                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold),
+                    ),
+                    subtitle: Text(
+                      avanceEffectiveActive
+                          ? "Remise -${tauxRemiseEffectif.toStringAsFixed(0)}% appliquée (-${UIUtils.formatCents(calcul.remiseLocataire)} \$)"
+                          : "Débloquez -${configService.tauxRemiseAvanceBailleurPct.toStringAsFixed(0)}% sur vos frais de service",
+                      style: const TextStyle(fontSize: 11),
+                    ),
+                    onChanged: (val) => setState(() => _avanceBailleurActive = val),
                   ),
-                  subtitle: Text(
-                    _avanceBailleurActive
-                        ? "Remise -${tauxRemiseEffectif.toStringAsFixed(0)}% appliquée (-${UIUtils.formatCents(calcul.remiseLocataire)} \$)"
-                        : "Débloquez -${tauxRemiseEffectif.toStringAsFixed(0)}% sur vos frais de service",
-                    style: const TextStyle(fontSize: 11),
-                  ),
-                  onChanged: (val) => setState(() => _avanceBailleurActive = val),
-                ),
-                const Divider(),
+                  const Divider(),
+                ],
                 _buildRow(
                   "Frais de service locataire",
                   "${UIUtils.formatCents(calcul.partLocataireBrute)} \$",
                 ),
-                if (_avanceBailleurActive) ...[
+                if (avanceEffectiveActive) ...[
                   _buildRow(
                     "Remise avance (-${tauxRemiseEffectif.toStringAsFixed(0)}%)",
                     "- ${UIUtils.formatCents(calcul.remiseLocataire)} \$",
@@ -262,7 +268,7 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
               const SizedBox(height: 20),
               _buildInfoBailleur(
                 resteBailleurCents: calcul.resteAPayerBailleur,
-                avanceActive: _avanceBailleurActive,
+                avanceActive: avanceEffectiveActive,
                 partBailleurDueCents: calcul.partBailleurDue,
               ),
               const SizedBox(height: 40),
@@ -301,10 +307,14 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
     final configService = context.read<ConfigService>();
     final userData = userProvider.userData!;
 
-    final double tauxRemiseEffectif =
-        (widget.tauxRemiseLocatairePct != null && widget.tauxRemiseLocatairePct! > 0)
+    final bool optionAvanceDisponible = configService.isAdvanceBailleurEnabled;
+    final bool avanceEffectiveActive =
+        optionAvanceDisponible && _avanceBailleurActive;
+    final double tauxRemiseEffectif = avanceEffectiveActive
+        ? ((widget.tauxRemiseLocatairePct != null && widget.tauxRemiseLocatairePct! > 0)
             ? widget.tauxRemiseLocatairePct!
-            : configService.tauxRemiseAvanceBailleurPct;
+            : configService.tauxRemiseAvanceBailleurPct)
+        : 0.0;
 
     showDialog(
       context: context,
@@ -362,8 +372,8 @@ class _DetailsPaiementPageState extends State<DetailsPaiementPage> {
         totalNetUSD: FinancialHelper.fromCents(calcul.totalCommission),
 
         // Champs Option A / Option B alignés avec FactureModel
-        avanceBailleurActive: _avanceBailleurActive,
-        tauxRemiseLocatairePct: _avanceBailleurActive ? tauxRemiseEffectif : 0.0,
+        avanceBailleurActive: avanceEffectiveActive,
+        tauxRemiseLocatairePct: avanceEffectiveActive ? tauxRemiseEffectif : 0.0,
         remiseLocataireUSD: FinancialHelper.fromCents(calcul.remiseLocataire),
         avanceBailleurUSD: FinancialHelper.fromCents(calcul.avanceBailleurAppliquee),
         partBailleurDueUSD: FinancialHelper.fromCents(calcul.partBailleurDue),
