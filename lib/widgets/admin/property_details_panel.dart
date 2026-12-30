@@ -13,6 +13,8 @@ import '../../services/property_service.dart';
 import 'moderation_actions_widget.dart';
 // ✅ Import du widget dédié à la gestion de la vidéo admin
 import 'admin_video_section_widget.dart';
+// ✅ Import du widget dédié au "Bon à savoir"
+import 'admin_bon_a_savoir_section_widget.dart';
 
 class PropertyDetailsPanel extends StatefulWidget {
   final Property property;
@@ -31,6 +33,7 @@ class PropertyDetailsPanel extends StatefulWidget {
 class _PropertyDetailsPanelState extends State<PropertyDetailsPanel> {
   bool _isEditingPrice = false;
   bool _isFullEditing = false;
+  bool _showBonASavoirSection = false;
   late TextEditingController _priceController;
 
   // ✅ Instance localisée de la propriété modifiable
@@ -287,7 +290,7 @@ class _PropertyDetailsPanelState extends State<PropertyDetailsPanel> {
         children: [
           _buildPhotoGallery(),
           const SizedBox(height: 25),
-          
+
           // 🎬 APPEL DU WIDGET DÉDIÉ À LA VIDÉO
           AdminVideoSectionWidget(
             property: _currentProperty,
@@ -295,7 +298,41 @@ class _PropertyDetailsPanelState extends State<PropertyDetailsPanel> {
               await _refreshProperty();
             },
           ),
-          
+
+          const SizedBox(height: 16),
+
+          // ℹ️ BOUTON BON À SAVOIR (même logique d'action que la vidéo)
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton.icon(
+              onPressed: () => setState(() => _showBonASavoirSection = !_showBonASavoirSection),
+              icon: Icon(
+                _showBonASavoirSection ? Icons.expand_less : Icons.info_outline,
+                color: const Color(0xFF2475A9),
+              ),
+              label: Text(
+                _showBonASavoirSection
+                    ? "Masquer « Bon à savoir »"
+                    : "Ajouter / gérer « Bon à savoir »",
+                style: const TextStyle(fontWeight: FontWeight.w600),
+              ),
+              style: OutlinedButton.styleFrom(
+                foregroundColor: const Color(0xFF2475A9),
+                side: const BorderSide(color: Color(0xFF2475A9)),
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
+            ),
+          ),
+
+          if (_showBonASavoirSection) ...[
+            const SizedBox(height: 12),
+            AdminBonASavoirSectionWidget(
+              property: _currentProperty,
+              onUpdated: _refreshProperty,
+            ),
+          ],
+
           const SizedBox(height: 25),
           _buildPriceSection(),
           const Divider(height: 40),

@@ -12,6 +12,7 @@ import 'package:easylocation_mvp/services/calculateur_expertise.dart';
 import 'package:easylocation_mvp/services/property_service.dart';
 import 'package:easylocation_mvp/constants/all_constants.dart';
 import 'package:easylocation_mvp/widgets/section_caracteristiques_propriete.dart';
+import 'package:easylocation_mvp/widgets/section_bon_a_savoir_propriete.dart'; // ✅ Import du widget "Bon à savoir"
 import 'package:easylocation_mvp/widgets/section_images_propriete.dart';
 import 'package:easylocation_mvp/widgets/section_visite_virtuelle.dart'; // ✅ Import du widget de visite virtuelle
 import 'package:easylocation_mvp/widgets/section_description_dynamique.dart';
@@ -164,7 +165,8 @@ class _DetailsProprietePageState extends State<DetailsProprietePage> {
               final doc = snapshot.data!;
               if (!doc.exists) return const Center(child: Text("Propriété introuvable"));
 
-              final property = Property.fromMap(doc.data() as Map<String, dynamic>, doc.id);
+              final rawData = doc.data() as Map<String, dynamic>;
+              final property = Property.fromMap(rawData, doc.id);
 
               // --- DÉBUT DE LA PROTECTION DE SÉCURITÉ ---
               if (property.moderationStatus == 'masquee') {
@@ -241,6 +243,9 @@ class _DetailsProprietePageState extends State<DetailsProprietePage> {
                           SectionDescriptionDynamique(property: property),
                           const Divider(height: 40),
                           SectionCaracteristiquesPropriete(property: property),
+
+                          // ℹ️ Section "Bon à savoir" (visible uniquement si renseignée)
+                          SectionBonASavoirPropriete(data: rawData),
                           
                           const SizedBox(height: 30),
                           const CrowdDiscountBar(), 
