@@ -10,7 +10,7 @@ import 'package:easylocation_mvp/widgets/badge_statut_propriete.dart';
 import 'package:easylocation_mvp/widgets/statistique_vue.dart';
 import 'package:easylocation_mvp/services/service_journal.dart';
 import 'package:easylocation_mvp/widgets/reference_badge_widget.dart'; 
-import 'package:easylocation_mvp/widgets/bouton_archivage_widget.dart';
+import 'package:easylocation_mvp/widgets/bouton_demande_suppression_widget.dart';
 import 'package:easylocation_mvp/screens/mes_archives_page.dart';
 
 // ✅ IMPORT POUR LE BOOST
@@ -190,7 +190,10 @@ class _GestionProprietesPageState extends State<GestionProprietesPage> {
           final propertiesDocs = snapshot.data?.docs ?? [];
           
           final List<Property> propertiesList = propertiesDocs
-              .map((doc) => Property.fromFirestore(doc as DocumentSnapshot<Map<String, dynamic>>))
+              .map((doc) =>
+    Property.fromFirestore(
+      doc as DocumentSnapshot<Map<String, dynamic>>,
+    ))
               .toList();
           
           final List<String> allIds = propertiesList.map((p) => p.id).toList();
@@ -284,7 +287,7 @@ class _GestionProprietesPageState extends State<GestionProprietesPage> {
                                       color: Colors.deepPurple, 
                                       onTap: () => _boostProperty(context, property)),
                                     const SizedBox(width: 8),
-                                    BoutonArchivageWidget(property: property),
+                                    BoutonDemandeSuppressionWidget(property: property),
                                   ],
                                 ),
                               ),

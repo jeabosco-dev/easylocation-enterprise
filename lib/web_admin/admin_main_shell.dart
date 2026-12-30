@@ -24,6 +24,7 @@ import 'rapports_audit_page.dart';
 import 'services_module.dart';
 import 'admin_add_partner_page.dart';
 import 'gestion_signalements_module.dart';
+import 'demandes_suppression_page.dart';
 
 // 🌟 NOUVEAU : Importation de ta page de profil autonome
 import 'backoffice_profil_page.dart';
@@ -179,6 +180,11 @@ class _AdminMainShellState extends State<AdminMainShell> {
           'icon': Icons.report_problem,
           'module': const GestionSignalementsModule()
         },
+        {
+          'label': 'Demandes Suppression',
+          'icon': Icons.person_remove_alt_1,
+          'module': const DemandesSuppressionPage()
+        },
       ]);
     } else {
       // Distribution granulaire stricte basée uniquement sur la Direction de l'utilisateur
@@ -251,6 +257,11 @@ class _AdminMainShellState extends State<AdminMainShell> {
             'label': 'Gestion Signalements',
             'icon': Icons.report_problem,
             'module': const GestionSignalementsModule()
+          });
+          tabs.add({
+            'label': 'Demandes Suppression',
+            'icon': Icons.delete_sweep_outlined,
+            'module': const DemandesSuppressionPage()
           });
           break;
 

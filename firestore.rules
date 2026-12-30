@@ -56,6 +56,12 @@ service cloud.firestore {
     match /partenaires/{partnerId} {
       allow read: if isSignedIn();
       allow create, update, delete: if isSuperAdmin();
+
+      match /filleuls/{filleulId} {
+        allow read: if isSignedIn() && (isUser(filleulId) || isStaff());
+        allow create: if isSignedIn() && isUser(filleulId);
+        allow update, delete: if isSuperAdmin() || isStaff();
+      }
     }
 
     match /immobilier_config/{document=**} {
@@ -232,7 +238,11 @@ service cloud.firestore {
 
     match /wallets/{userId} {
       allow read: if isUser(userId) || isSuperAdmin() || isInDepartment('FINANCE') || isInDepartment('OPERATIONS');
-      allow create, update: if false; 
+      // Création initiale uniquement par le propriétaire à l'inscription (solde à 0, pas de modification client ensuite)
+      allow create: if isUser(userId)
+        && request.resource.data.userId == userId
+        && request.resource.data.balance == 0;
+      allow update, delete: if false;
     }
 
     match /transactions/{txId} {
@@ -308,6 +318,44 @@ service cloud.firestore {
       allow create, update, delete: if isSuperAdmin() ||
                                       isInDepartment('DIRECTION GÉNÉRALE') ||
                                       isInDepartment('MARKETING');
+    }
+
+    match /account_deletion_requests/{requestId} {
+      allow create: if isSignedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 5;
+
+      allow read: if isSuperAdmin()
+        || isInDepartment('DIRECTION GÉNÉRALE')
+        || isInDepartment('RH')
+        || (isSignedIn() && resource.data.userId == request.auth.uid);
+
+      allow update: if isSuperAdmin()
+        || isInDepartment('DIRECTION GÉNÉRALE')
+        || isInDepartment('RH');
+
+      allow delete: if isSuperAdmin();
+    }
+
+    match /property_deletion_requests/{requestId} {
+      allow create: if isSignedIn()
+        && request.resource.data.bailleurId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.reason is string
+        && request.resource.data.reason.size() >= 5;
+
+      allow read: if isSuperAdmin()
+        || isInDepartment('DIRECTION GÉNÉRALE')
+        || isInDepartment('OPERATIONS')
+        || (isSignedIn() && resource.data.bailleurId == request.auth.uid);
+
+      allow update: if isSuperAdmin()
+        || isInDepartment('DIRECTION GÉNÉRALE')
+        || isInDepartment('OPERATIONS');
+
+      allow delete: if isSuperAdmin();
     }
 
     match /settings/app_config { allow read: if true; }

@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
+import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
-import 'package:easylocation_mvp/services/delete_account_service.dart';
-import '../screens/onboarding_page.dart';
+import 'package:provider/provider.dart';
+import '../providers/user_profile_provider.dart';
 
 class DeleteAccountDialog extends StatefulWidget {
   final String userRole;
-  const DeleteAccountDialog({Key? key, required this.userRole}) : super(key: key);
+  const DeleteAccountDialog({super.key, required this.userRole});
 
   @override
   State<DeleteAccountDialog> createState() => _DeleteAccountDialogState();
@@ -16,68 +17,100 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
   final _formKey = GlobalKey<FormState>();
   bool _isLoading = false;
 
-  final DeleteAccountService _deleteService = DeleteAccountService();
-
   @override
   void dispose() {
     _reasonController.dispose();
     super.dispose();
   }
 
-  Future<void> _handleDeleteAccount() async {
-    if (!_formKey.currentState!.validate()) {
+  Future<void> _submitDeletionRequest() async {
+    if (!_formKey.currentState!.validate()) return;
+
+    final user = FirebaseAuth.instance.currentUser;
+    if (user == null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Session expirée. Veuillez vous reconnecter.')),
+      );
       return;
     }
 
-    setState(() {
-      _isLoading = true;
-    });
+    setState(() => _isLoading = true);
 
     try {
-      await _deleteService.deleteUserAccount(
-        reason: _reasonController.text,
-        role: widget.userRole,
-      );
+      final userData = Provider.of<UserProfileProvider>(context, listen: false).userData;
+      final String nomComplet = [
+        userData?.prenom ?? '',
+        userData?.nom ?? '',
+      ].where((s) => s.trim().isNotEmpty).join(' ').trim();
+
+      final String telephone = (userData?.telephone ?? user.phoneNumber ?? '').trim();
+      final String email = (userData?.email ?? user.email ?? '').trim();
+
+      // Évite les doublons si une demande est déjà en attente pour ce compte
+      final existing = await FirebaseFirestore.instance
+          .collection('account_deletion_requests')
+          .where('userId', isEqualTo: user.uid)
+          .where('status', isEqualTo: 'pending')
+          .limit(1)
+          .get();
+
+      if (existing.docs.isNotEmpty) {
+        if (mounted) {
+          Navigator.of(context).pop();
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text(
+                'Une demande de suppression est déjà en cours d’examen pour votre compte.',
+              ),
+              duration: Duration(seconds: 5),
+            ),
+          );
+        }
+        return;
+      }
+
+      await FirebaseFirestore.instance.collection('account_deletion_requests').add({
+        'userId': user.uid,
+        'fullName': nomComplet.isNotEmpty ? nomComplet : 'Non renseigné',
+        'telephone': telephone,
+        'email': email,
+        'roles': widget.userRole,
+        'reason': _reasonController.text.trim(),
+        'status': 'pending', // pending | approved | rejected
+        'createdAt': FieldValue.serverTimestamp(),
+        'reviewedAt': null,
+        'reviewedBy': null,
+        'adminNote': null,
+      });
 
       if (mounted) {
+        Navigator.of(context).pop();
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Votre compte a été supprimé avec succès. Au plaisir de vous revoir ! 👋'),
+            content: Text(
+              'Demande enregistrée. Notre équipe vous contactera pour vérifier votre identité avant toute action.',
+            ),
             duration: Duration(seconds: 5),
           ),
         );
-        Navigator.of(context).pushAndRemoveUntil(
-          MaterialPageRoute(builder: (context) => const OnboardingPage()),
-          (Route<dynamic> route) => false,
-        );
       }
-    } on Exception catch (e) {
-      String message;
-      if (e.toString().contains('re-login')) {
-        message = 'Veuillez vous reconnecter pour supprimer votre compte. C\'est une mesure de sécurité.';
-        Navigator.of(context).pop();
-      } else {
-        message = 'Une erreur est survenue lors de la suppression: ${e.toString()}';
-      }
+    } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(message)),
+          SnackBar(content: Text('Impossible d’envoyer la demande : $e')),
         );
       }
     } finally {
       if (mounted) {
-        setState(() {
-          _isLoading = false;
-        });
+        setState(() => _isLoading = false);
       }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    // Le reste du code du widget AlertDialog est le même
     return AlertDialog(
-      title: const Text("Supprimer votre compte"),
+      title: const Text("Demander la suppression du compte"),
       content: Form(
         key: _formKey,
         child: SingleChildScrollView(
@@ -86,7 +119,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               const Text(
-                "Nous sommes désolés de vous voir partir. Votre avis est précieux. Pouvez-vous nous dire pourquoi vous souhaitez supprimer votre compte ?",
+                "Pour protéger votre compte, la suppression n’est pas immédiate. Indiquez le motif de votre demande : notre équipe vous contactera afin de confirmer votre identité avant validation.",
                 style: TextStyle(fontSize: 14),
               ),
               const SizedBox(height: 16),
@@ -94,20 +127,23 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
                 controller: _reasonController,
                 maxLines: 4,
                 decoration: const InputDecoration(
-                  hintText: "Entrez votre raison ici...",
+                  hintText: "Expliquez brièvement pourquoi vous souhaitez supprimer votre compte...",
                   border: OutlineInputBorder(),
                 ),
                 validator: (value) {
-                  if (value == null || value.isEmpty) {
-                    return 'Veuillez expliquer votre raison.';
+                  if (value == null || value.trim().isEmpty) {
+                    return 'Veuillez indiquer votre motif.';
+                  }
+                  if (value.trim().length < 5) {
+                    return 'Veuillez préciser un peu plus votre motif.';
                   }
                   return null;
                 },
               ),
-              const SizedBox(height: 16),
-              const Text(
-                "Attention : Cette action est irréversible et supprimera toutes vos données liées à ce compte.",
-                style: TextStyle(color: Colors.red, fontSize: 12),
+              const SizedBox(height: 12),
+              Text(
+                "Vos coordonnées liées au compte seront transmises au support pour vérification.",
+                style: TextStyle(color: Colors.grey.shade700, fontSize: 12),
               ),
             ],
           ),
@@ -115,11 +151,11 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
       ),
       actions: [
         TextButton(
-          onPressed: () => Navigator.of(context).pop(),
+          onPressed: _isLoading ? null : () => Navigator.of(context).pop(),
           child: const Text("Annuler"),
         ),
         ElevatedButton(
-          onPressed: _isLoading ? null : _handleDeleteAccount,
+          onPressed: _isLoading ? null : _submitDeletionRequest,
           style: ElevatedButton.styleFrom(
             backgroundColor: Colors.red,
             foregroundColor: Colors.white,
@@ -133,7 +169,7 @@ class _DeleteAccountDialogState extends State<DeleteAccountDialog> {
                     strokeWidth: 2,
                   ),
                 )
-              : const Text("Confirmer la suppression"),
+              : const Text("Envoyer la demande"),
         ),
       ],
     );
