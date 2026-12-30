@@ -465,7 +465,7 @@ class _DetailsProprietePageState extends State<DetailsProprietePage> {
             const Text("Annonce non disponible", style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
             const SizedBox(height: 12),
             const Text(
-              "Cette propriété a été archivée par le bailleur ou n'est plus sur le marché pour le moment.",
+              "Cette propriété a été retirée du marché ou est en cours de vérification par notre équipe.",
               textAlign: TextAlign.center,
               style: TextStyle(color: Colors.grey, fontSize: 16),
             ),
@@ -492,4 +492,4 @@ class _DetailsProprietePageState extends State<DetailsProprietePage> {
       ),
     );
   }
-} 
+}

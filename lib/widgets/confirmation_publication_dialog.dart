@@ -17,10 +17,12 @@ class ConfirmationPublicationDialog extends StatefulWidget {
   });
 
   @override
-  State<ConfirmationPublicationDialog> createState() => _ConfirmationPublicationDialogState();
+  State<ConfirmationPublicationDialog> createState() =>
+      _ConfirmationPublicationDialogState();
 }
 
-class _ConfirmationPublicationDialogState extends State<ConfirmationPublicationDialog> {
+class _ConfirmationPublicationDialogState
+    extends State<ConfirmationPublicationDialog> {
   bool _accepted = false;
   final ScrollController _dialogScrollController = ScrollController();
 
@@ -33,15 +35,16 @@ class _ConfirmationPublicationDialogState extends State<ConfirmationPublicationD
   @override
   Widget build(BuildContext context) {
     final config = Provider.of<ConfigService>(context, listen: false);
-    
-    final double tauxCommission = config.commissionRate; 
+
+    final double tauxCommission = config.commissionRate;
     final double pourcentageAffichage = tauxCommission * 100;
 
     final double prixLoyer = widget.data.price ?? 0;
     final int garantieMinimale = widget.data.garantieMinimale ?? 0;
-    
+
+    final double garantieTotale = prixLoyer * garantieMinimale;
     final double montantCommission = prixLoyer * tauxCommission;
-    final double montantRecuParBailleur = (prixLoyer * garantieMinimale) - montantCommission;
+    final double montantRecuParBailleur = garantieTotale - montantCommission;
 
     return AlertDialog(
       title: const Text('Confirmer la publication'),
@@ -60,38 +63,48 @@ class _ConfirmationPublicationDialogState extends State<ConfirmationPublicationD
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Récapitulatif des frais :',
-                    style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                Material(
-                  color: Colors.transparent,
-                  child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Loyer mensuel :'),
-                      trailing: Text('${UIUtils.formatPrice(prixLoyer)}\$')),
+                const Text(
+                  'Récapitulatif des frais :',
+                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
                 ),
                 Material(
                   color: Colors.transparent,
                   child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Garantie minimale :'),
-                      trailing: Text('$garantieMinimale mois')),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Loyer mensuel :'),
+                    trailing: Text('${UIUtils.formatPrice(prixLoyer)}\$'),
+                  ),
+                ),
+                Material(
+                  color: Colors.transparent,
+                  child: ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Garantie minimale :'),
+                    trailing: Text('$garantieMinimale mois'),
+                  ),
                 ),
                 const Divider(height: 30),
-                
-                Text('Commission (${pourcentageAffichage.toStringAsFixed(0)}% sur le 1er mois uniquement) :',
-                    style: const TextStyle(fontWeight: FontWeight.bold)),
-                
+                Text(
+                  'Commission (${pourcentageAffichage.toStringAsFixed(0)}% sur le 1er mois uniquement) :',
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                ),
                 Material(
                   color: Colors.transparent,
                   child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: const Text('Montant de la commission :'),
-                      trailing: Text('${UIUtils.formatPrice(montantCommission, decimalDigits: 1)}\$')),
+                    contentPadding: EdgeInsets.zero,
+                    title: const Text('Montant de la commission :'),
+                    trailing: Text(
+                      '${UIUtils.formatPrice(montantCommission, decimalDigits: 1)}\$',
+                    ),
+                  ),
                 ),
-                
                 const Text(
-                  'Nos frais de commission sont déduits de la garantie versée par le locataire pour simplifier la transaction.',
-                  style: TextStyle(fontSize: 12, fontStyle: FontStyle.italic, color: Colors.grey),
+                  'Selon le choix du locataire, cette commission peut être avancée lors du paiement (et déduite de sa garantie), ou réglée directement par vous après la transaction.',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontStyle: FontStyle.italic,
+                    color: Colors.grey,
+                  ),
                 ),
                 const SizedBox(height: 12),
                 Container(
@@ -101,8 +114,13 @@ class _ConfirmationPublicationDialogState extends State<ConfirmationPublicationD
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    'Le montant net que vous recevrez pour la garantie minimale est de ${UIUtils.formatPrice(montantRecuParBailleur)}\$.',
-                    style: const TextStyle(fontWeight: FontWeight.bold, color: Colors.green, fontSize: 14),
+                    '• Si le locataire avance la commission : vous recevrez ${UIUtils.formatPrice(montantRecuParBailleur)}\$ net.\n'
+                    '• Si vous la réglez vous-même : vous recevrez ${UIUtils.formatPrice(garantieTotale)}\$ et devrez ensuite verser ${UIUtils.formatPrice(montantCommission, decimalDigits: 1)}\$ à EasyLocation.',
+                    style: const TextStyle(
+                      fontWeight: FontWeight.bold,
+                      color: Colors.green,
+                      fontSize: 14,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -111,7 +129,7 @@ class _ConfirmationPublicationDialogState extends State<ConfirmationPublicationD
                   child: CheckboxListTile(
                     contentPadding: EdgeInsets.zero,
                     title: const Text(
-                      'J’accepte les frais et les conditions de publication',
+                      'J’accepte cette politique de perception de la commission et les conditions de publication',
                       style: TextStyle(fontSize: 14, fontWeight: FontWeight.w500),
                     ),
                     value: _accepted,
@@ -135,7 +153,8 @@ class _ConfirmationPublicationDialogState extends State<ConfirmationPublicationD
         ElevatedButton(
           onPressed: _accepted ? widget.onConfirm : null,
           style: ElevatedButton.styleFrom(
-            backgroundColor: _accepted ? Theme.of(context).primaryColor : Colors.grey[300],
+            backgroundColor:
+                _accepted ? Theme.of(context).primaryColor : Colors.grey[300],
             foregroundColor: _accepted ? Colors.white : Colors.grey[700],
           ),
           child: const Text('Publier la propriété'),

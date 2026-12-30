@@ -51,9 +51,10 @@ class _RequestPropertyDeletionDialogState
       final String telephone =
           (userData?.telephone ?? user.phoneNumber ?? '').trim();
 
-      // Anti-doublon : une seule demande en attente par propriété
+      // Anti-doublon : une seule demande en attente par propriété (filtrée par bailleurId pour les règles Firestore)
       final existing = await FirebaseFirestore.instance
           .collection('property_deletion_requests')
+          .where('bailleurId', isEqualTo: user.uid)
           .where('propertyId', isEqualTo: widget.property.id)
           .where('status', isEqualTo: 'pending')
           .limit(1)

@@ -75,7 +75,7 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
           backgroundColor: Colors.grey[50],
           drawer: const AppDrawer(),
           appBar: AppBar(
-            title: const Text('Tableau de Bord',
+            title: const Text('Accueil',
                 style: TextStyle(
                     fontWeight: FontWeight.bold, color: Colors.black)),
             backgroundColor: Colors.white,

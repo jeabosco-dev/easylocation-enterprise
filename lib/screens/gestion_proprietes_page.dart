@@ -11,7 +11,6 @@ import 'package:easylocation_mvp/widgets/statistique_vue.dart';
 import 'package:easylocation_mvp/services/service_journal.dart';
 import 'package:easylocation_mvp/widgets/reference_badge_widget.dart'; 
 import 'package:easylocation_mvp/widgets/bouton_demande_suppression_widget.dart';
-import 'package:easylocation_mvp/screens/mes_archives_page.dart';
 
 // ✅ IMPORT POUR LE BOOST
 import 'package:easylocation_mvp/widgets/boost_property_bottom_sheet.dart'; 
@@ -132,53 +131,8 @@ class _GestionProprietesPageState extends State<GestionProprietesPage> {
         backgroundColor: Theme.of(context).colorScheme.primary,
         foregroundColor: Colors.white,
         elevation: 0,
-        actions: [
-          StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance
-                .collection(FirestoreCollections.properties)
-                .where('bailleurId', isEqualTo: user.uid)
-                .where('status', isEqualTo: 'archive')
-                .snapshots(),
-            builder: (context, snapshot) {
-              int archiveCount = snapshot.hasData ? snapshot.data!.docs.length : 0;
-
-              return Stack(
-                alignment: Alignment.center,
-                children: [
-                  IconButton(
-                    icon: const Icon(Icons.inventory_2_outlined),
-                    tooltip: "Voir les archives",
-                    onPressed: () => Navigator.push(
-                      context,
-                      MaterialPageRoute(builder: (context) => const MesArchivesPage()),
-                    ),
-                  ),
-                  if (archiveCount > 0)
-                    Positioned(
-                      right: 6,
-                      top: 6,
-                      child: Container(
-                        padding: const EdgeInsets.all(2),
-                        decoration: BoxDecoration(
-                          color: Colors.redAccent,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: Colors.white, width: 1.5),
-                        ),
-                        constraints: const BoxConstraints(minWidth: 18, minHeight: 18),
-                        child: Text(
-                          '$archiveCount',
-                          style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold),
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    ),
-                ],
-              );
-            },
-          ),
-        ],
       ),
-      body: StreamBuilder<QuerySnapshot>(
+      body: StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
         stream: FirebaseFirestore.instance
             .collection(FirestoreCollections.properties)
             .where('bailleurId', isEqualTo: user.uid)
@@ -189,12 +143,9 @@ class _GestionProprietesPageState extends State<GestionProprietesPage> {
           
           final propertiesDocs = snapshot.data?.docs ?? [];
           
-          final List<Property> propertiesList = propertiesDocs
-              .map((doc) =>
-    Property.fromFirestore(
-      doc as DocumentSnapshot<Map<String, dynamic>>,
-    ))
-              .toList();
+        final List<Property> propertiesList = propertiesDocs
+    .map((doc) => Property.fromFirestore(doc))
+    .toList();
           
           final List<String> allIds = propertiesList.map((p) => p.id).toList();
 
@@ -206,11 +157,6 @@ class _GestionProprietesPageState extends State<GestionProprietesPage> {
                   Icon(Icons.home_work_outlined, size: 80, color: Colors.grey[300]),
                   const SizedBox(height: 16),
                   const Text('Aucune propriété active.', style: TextStyle(color: Colors.grey, fontSize: 16)),
-                  const SizedBox(height: 8),
-                  TextButton(
-                    onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (context) => const MesArchivesPage())),
-                    child: const Text("Gérer mes archives"),
-                  )
                 ],
               ),
             );
