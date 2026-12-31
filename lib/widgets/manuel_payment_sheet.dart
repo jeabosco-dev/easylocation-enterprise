@@ -1,6 +1,6 @@
 // lib/widgets/manuel_payment_sheet.dart
 
-import 'dart:io';
+import 'dart:typed_data';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
@@ -21,7 +21,7 @@ class ManuelPaymentSheet extends StatefulWidget {
   final String devise;
   final String? docId;
   final double portionWallet;
-  final PaymentTarget target; 
+  final PaymentTarget target;
 
   const ManuelPaymentSheet({
     super.key,
@@ -31,7 +31,7 @@ class ManuelPaymentSheet extends StatefulWidget {
     required this.devise,
     this.portionWallet = 0.0,
     this.docId,
-    this.target = PaymentTarget.location, 
+    this.target = PaymentTarget.location,
   });
 
   @override
@@ -39,7 +39,8 @@ class ManuelPaymentSheet extends StatefulWidget {
 }
 
 class _ManuelPaymentSheetState extends State<ManuelPaymentSheet> {
-  File? _imageFile;
+  XFile? _pickedImage;
+  Uint8List? _imageBytes;
   bool _isUploading = false;
   final String _userId = FirebaseAuth.instance.currentUser?.uid ?? "unknown";
 
@@ -66,20 +67,39 @@ class _ManuelPaymentSheetState extends State<ManuelPaymentSheet> {
       maxWidth: 1080,
     );
     if (pickedFile != null) {
-      setState(() => _imageFile = File(pickedFile.path));
+      final bytes = await pickedFile.readAsBytes();
+      if (!mounted) return;
+      setState(() {
+        _pickedImage = pickedFile;
+        _imageBytes = bytes;
+      });
     }
   }
 
   Future<void> _envoyerPreuve() async {
-    if (_imageFile == null) return;
+    if (_pickedImage == null || _imageBytes == null) return;
     setState(() => _isUploading = true);
 
     try {
-      // 1. Upload de l'image
-      String fileName = 'preuves/$_userId/${DateTime.now().millisecondsSinceEpoch}.jpg';
-      Reference storageRef = FirebaseStorage.instance.ref().child(fileName);
-      await storageRef.putFile(_imageFile!, SettableMetadata(contentType: 'image/jpeg'));
-      String downloadUrl = await storageRef.getDownloadURL();
+      // 1. Upload de l'image (compatible Android, iOS, Web et Desktop)
+      final rawExt = _pickedImage!.name.contains('.')
+          ? _pickedImage!.name.split('.').last.toLowerCase()
+          : 'jpg';
+      final ext = (rawExt == 'png' || rawExt == 'webp') ? rawExt : 'jpg';
+      final mimeType = ext == 'png'
+          ? 'image/png'
+          : ext == 'webp'
+              ? 'image/webp'
+              : 'image/jpeg';
+
+      final String fileName =
+          'preuves/$_userId/${DateTime.now().millisecondsSinceEpoch}.$ext';
+      final Reference storageRef = FirebaseStorage.instance.ref().child(fileName);
+      await storageRef.putData(
+        _imageBytes!,
+        SettableMetadata(contentType: mimeType),
+      );
+      final String downloadUrl = await storageRef.getDownloadURL();
 
       // 2. Préparation des données de mise à jour
       final Map<String, dynamic> updateData = {
@@ -98,23 +118,27 @@ class _ManuelPaymentSheetState extends State<ManuelPaymentSheet> {
         // ------------------------------------
       };
 
-      // ✅ SÉCURITÉ : Si c'est un service ou si l'ID est 'SERVICE', on force propertyId à null 
+      // ✅ SÉCURITÉ : Si c'est un service ou si l'ID est 'SERVICE', on force propertyId à null
       // pour éviter que PaymentService ne cherche à mettre à jour une fausse propriété immobilière.
-      final String? sanitizedPropertyId = (widget.propertyId == null || widget.propertyId == 'SERVICE' || widget.facture.propertyId == 'SERVICE')
-          ? null 
-          : widget.propertyId;
+      final String? sanitizedPropertyId =
+          (widget.propertyId == null ||
+                  widget.propertyId == 'SERVICE' ||
+                  widget.facture.propertyId == 'SERVICE')
+              ? null
+              : widget.propertyId;
 
       // 3. Appel du service unifié
       await PaymentService.processPaymentUpdate(
         docId: widget.docId ?? '',
-        collectionTarget: widget.target == PaymentTarget.location 
-            ? FirestoreCollections.factures 
+        collectionTarget: widget.target == PaymentTarget.location
+            ? FirestoreCollections.factures
             : FirestoreCollections.services,
         paymentMethod: 'manuel',
         propertyId: sanitizedPropertyId,
         updateData: updateData,
         isNewCreation: widget.docId == null,
-        newFactureData: widget.target == PaymentTarget.location ? widget.facture.toMap() : null,
+        newFactureData:
+            widget.target == PaymentTarget.location ? widget.facture.toMap() : null,
       );
 
       if (mounted) {
@@ -152,25 +176,38 @@ class _ManuelPaymentSheetState extends State<ManuelPaymentSheet> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 Container(
-                    width: 40, height: 4,
-                    decoration: BoxDecoration(color: Colors.grey.shade300, borderRadius: BorderRadius.circular(10))
+                  width: 40,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: Colors.grey.shade300,
+                    borderRadius: BorderRadius.circular(10),
+                  ),
                 ),
                 const SizedBox(height: 15),
                 Text(
-                  widget.target == PaymentTarget.location ? "Paiement Loyer/Caution" : "Paiement de Service",
+                  widget.target == PaymentTarget.location
+                      ? "Paiement Frais de service / Avance garantie"
+                      : "Paiement de Service",
                   style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                 ),
                 const Divider(),
                 const SizedBox(height: 15),
 
-                _buildInstructionStep("1", "Envoyez exactement ${widget.montantFinal.toStringAsFixed(2)} ${widget.devise}"),
+                _buildInstructionStep(
+                  "1",
+                  "Envoyez exactement ${widget.montantFinal.toStringAsFixed(2)} ${widget.devise}",
+                ),
 
                 if (widget.portionWallet > 0)
                   Padding(
                     padding: const EdgeInsets.only(left: 32, top: 4),
                     child: Text(
                       "(Votre Wallet couvre déjà ${widget.portionWallet.toStringAsFixed(2)} ${widget.devise})",
-                      style: const TextStyle(fontSize: 12, color: Colors.green, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        color: Colors.green,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ),
 
@@ -189,7 +226,11 @@ class _ManuelPaymentSheetState extends State<ManuelPaymentSheet> {
                       Expanded(
                         child: Text(
                           "Pensez à inclure les frais d'envoi pour que nous recevions le montant net.",
-                          style: TextStyle(fontSize: 12, color: Colors.orange.shade900, fontWeight: FontWeight.w500),
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: Colors.orange.shade900,
+                            fontWeight: FontWeight.w500,
+                          ),
                         ),
                       ),
                     ],
@@ -217,9 +258,28 @@ class _ManuelPaymentSheetState extends State<ManuelPaymentSheet> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(network.toUpperCase(), style: TextStyle(fontWeight: FontWeight.bold, color: Colors.blue.shade900, fontSize: 12)),
-                              Text(number, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
-                              Text(name, style: TextStyle(fontSize: 12, color: Colors.grey.shade700)),
+                              Text(
+                                network.toUpperCase(),
+                                style: TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.blue.shade900,
+                                  fontSize: 12,
+                                ),
+                              ),
+                              Text(
+                                number,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              Text(
+                                name,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: Colors.grey.shade700,
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -247,20 +307,28 @@ class _ManuelPaymentSheetState extends State<ManuelPaymentSheet> {
                     decoration: BoxDecoration(
                       color: Colors.grey.shade50,
                       borderRadius: BorderRadius.circular(15),
-                      border: Border.all(color: _imageFile == null ? Colors.grey.shade300 : Colors.green.shade400, width: 2),
+                      border: Border.all(
+                        color: _imageBytes == null
+                            ? Colors.grey.shade300
+                            : Colors.green.shade400,
+                        width: 2,
+                      ),
                     ),
-                    child: _imageFile == null
+                    child: _imageBytes == null
                         ? const Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.cloud_upload_outlined, size: 40, color: Colors.grey),
-                        Text("Cliquer pour choisir l'image", style: TextStyle(color: Colors.grey, fontSize: 12)),
-                      ],
-                    )
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Icon(Icons.cloud_upload_outlined, size: 40, color: Colors.grey),
+                              Text(
+                                "Cliquer pour choisir l'image",
+                                style: TextStyle(color: Colors.grey, fontSize: 12),
+                              ),
+                            ],
+                          )
                         : ClipRRect(
-                      borderRadius: BorderRadius.circular(13),
-                      child: Image.file(_imageFile!, fit: BoxFit.contain),
-                    ),
+                            borderRadius: BorderRadius.circular(13),
+                            child: Image.memory(_imageBytes!, fit: BoxFit.contain),
+                          ),
                   ),
                 ),
                 const SizedBox(height: 20),
@@ -268,14 +336,17 @@ class _ManuelPaymentSheetState extends State<ManuelPaymentSheet> {
                   width: double.infinity,
                   height: 55,
                   child: ElevatedButton(
-                    onPressed: (_imageFile == null || _isUploading) ? null : _envoyerPreuve,
+                    onPressed: (_imageBytes == null || _isUploading) ? null : _envoyerPreuve,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: const Color(0xFF0D47A1),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
                     child: _isUploading
                         ? const CircularProgressIndicator(color: Colors.white)
-                        : const Text("VALIDER MON PAIEMENT", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                        : const Text(
+                            "VALIDER MON PAIEMENT",
+                            style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                          ),
                   ),
                 ),
               ],
@@ -299,14 +370,16 @@ class _ManuelPaymentSheetState extends State<ManuelPaymentSheet> {
             Text("Demande envoyée"),
           ],
         ),
-        content: Text(widget.target == PaymentTarget.service 
-            ? "Votre demande de service a été transmise.\n\nUn administrateur va valider votre transaction sous peu."
-            : "Votre preuve de paiement a été transmise.\n\nUn administrateur va valider votre transaction sous peu."),
+        content: Text(
+          widget.target == PaymentTarget.service
+              ? "Votre demande de service a été transmise.\n\nUn administrateur va valider votre transaction sous peu."
+              : "Votre preuve de paiement a été transmise.\n\nUn administrateur va valider votre transaction sous peu.",
+        ),
         actions: [
           TextButton(
-              onPressed: () => Navigator.of(ctx).popUntil((r) => r.isFirst),
-              child: const Text("OK")
-          )
+            onPressed: () => Navigator.of(ctx).popUntil((r) => r.isFirst),
+            child: const Text("OK"),
+          ),
         ],
       ),
     );
@@ -317,11 +390,17 @@ class _ManuelPaymentSheetState extends State<ManuelPaymentSheet> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         CircleAvatar(
-          radius: 10, backgroundColor: const Color(0xFF0D47A1),
+          radius: 10,
+          backgroundColor: const Color(0xFF0D47A1),
           child: Text(step, style: const TextStyle(fontSize: 10, color: Colors.white)),
         ),
         const SizedBox(width: 12),
-        Expanded(child: Text(text, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold))),
+        Expanded(
+          child: Text(
+            text,
+            style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold),
+          ),
+        ),
       ],
     );
   }

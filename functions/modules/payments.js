@@ -6,8 +6,8 @@ const axios = require('axios');
 const crypto = require('crypto');
 
 // Importation des modules locaux
-const paymentsHybrid = require('./payments_hybrid'); 
-const services = require('./services'); 
+const paymentsHybrid = require('./payments_hybrid');
+const services = require('./services');
 const manualPayments = require('./manual_payments');
 
 // --- 1. CONFIGURATION DYNAMIQUE ---
@@ -40,10 +40,10 @@ const region = 'europe-west1';
 /**
  * 1. GÉNÉRATION DE L'URL MAXICASH (INSTRUMENTÉE)
  */
-exports.generateMaxicashUrl = onCall({ 
+exports.generateMaxicashUrl = onCall({
     region: region,
-    enforceAppCheck: true, 
-    secrets: ["MAXICASH_MERCHANT_PASSWORD", "MAXICASH_WEBHOOK_SECRET"] 
+    enforceAppCheck: true,
+    secrets: ["MAXICASH_MERCHANT_PASSWORD", "MAXICASH_WEBHOOK_SECRET"]
 }, async (request) => {
     console.log("========== DEBUT generateMaxicashUrl ==========");
     console.log("UID :", request.auth?.uid);
@@ -52,11 +52,11 @@ exports.generateMaxicashUrl = onCall({
     const db = getDb();
     const MC = getMC();
     console.log("Configuration MaxiCash :", MC);
-    
+
     if (!request.auth) {
         throw new HttpsError('unauthenticated', 'L\'utilisateur doit être connecté.');
     }
-    
+
     const { factureId, telephone, hybridReference, amountOverride } = request.data;
 
     if (!telephone || telephone.trim() === "") {
@@ -71,7 +71,7 @@ exports.generateMaxicashUrl = onCall({
     if (amountOverride && amountOverride > 0) {
         montantUSD = amountOverride;
         finalReference = hybridReference ? hybridReference : `FAC-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-        
+
         if (hybridReference) {
             const pendingSnap = await db.collection('pending_payments').doc(hybridReference).get();
             if (pendingSnap.exists) {
@@ -84,12 +84,13 @@ exports.generateMaxicashUrl = onCall({
         if (!docSnap.exists) docSnap = await db.collection('services').doc(factureId).get();
         if (!docSnap.exists) throw new HttpsError('not-found', `Document ${factureId} introuvable.`);
         const d = docSnap.data();
-        montantUSD = d.totalUSD || d.prix || d.montant || (d.totalCDF ? d.totalCDF / 2500 : 0);
+        const taux = d.tauxApplique || 2500;
+        montantUSD = d.totalNetUSD ?? d.totalUSD ?? d.prix ?? d.montant ?? (d.totalCDF ? d.totalCDF / taux : 0);
         finalReference = `FAC-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     } else {
         throw new HttpsError('invalid-argument', 'ID facture ou Montant manquant.');
     }
-    
+
     if (montantUSD <= 0) throw new HttpsError('internal', 'Montant calculé invalide.');
     const montantCents = Math.round(parseFloat(montantUSD) * 100);
 
@@ -98,11 +99,11 @@ exports.generateMaxicashUrl = onCall({
 
     const configDoc = await db.collection('app_config').doc('maxicash').get();
     if (!configDoc.exists) throw new HttpsError('failed-precondition', 'Config Firestore manquante.');
-    
+
     const configData = configDoc.data();
     const mId = configData.merchantId;
     const mPass = process.env.MAXICASH_MERCHANT_PASSWORD;
-    
+
     console.log("Merchant ID présent :", !!mId);
     console.log("Mot de passe présent :", !!mPass);
     console.log("Merchant :", mId);
@@ -110,13 +111,13 @@ exports.generateMaxicashUrl = onCall({
 
     if (!mId || !mPass) throw new HttpsError('internal', 'Identifiants marchand MaxiCash incomplets.');
 
-    const cleanPhone = telephone.replace(/\s+/g, '').replace('+', ''); 
+    const cleanPhone = telephone.replace(/\s+/g, '').replace('+', '');
     console.log("Téléphone :", cleanPhone);
 
     console.log("Création document paiements...");
     await db.collection('paiements').doc(finalReference).set({
         userId: request.auth.uid,
-        factureReference: factureReference, 
+        factureReference: factureReference,
         hybridReference: hybridReference || null,
         montantAttenduCents: montantCents,
         statut: 'en_attente',
@@ -128,11 +129,11 @@ exports.generateMaxicashUrl = onCall({
         "PayType": "MaxiCash",
         "MerchantID": String(mId),
         "MerchantPassword": String(mPass),
-        "Amount": montantCents.toString(), 
-        "Currency": "USD", 
+        "Amount": montantCents.toString(),
+        "Currency": "USD",
         "Telephone": String(cleanPhone),
         "Language": "fr",
-        "Reference": String(finalReference), 
+        "Reference": String(finalReference),
         "SuccessURL": "https://easylocation-be28b.web.app/success",
         "FailureURL": "https://easylocation-be28b.web.app/cancel",
         "CancelURL": "https://easylocation-be28b.web.app/cancel",
@@ -142,26 +143,26 @@ exports.generateMaxicashUrl = onCall({
     try {
         console.log("Envoi vers MaxiCash...");
         console.log("Payload:", JSON.stringify(payload));
-        
+
         const response = await axios.post(
-            MC.webApi, 
-            payload, 
+            MC.webApi,
+            payload,
             {
                 headers: { "Content-Type": "application/json" },
                 timeout: 30000
             }
         );
-        
+
         console.log("Réponse MaxiCash :");
         console.log(JSON.stringify(response.data));
-        
+
         if (!response.data || response.data.ResponseStatus !== "success") {
             throw new Error(response.data?.ResponseError || "Erreur MaxiCash");
         }
-        
+
         const logId = response.data.ResponseData;
         console.log("URL retournée :", `${MC.baseUrl}/payentryweb?logid=${logId}`);
-        
+
         return { url: `${MC.baseUrl}/payentryweb?logid=${logId}`, reference: finalReference };
     } catch (error) {
         console.error("ERREUR COMPLETE", error);
@@ -175,7 +176,7 @@ exports.generateMaxicashUrl = onCall({
 exports.maxicashWebhook = onRequest({ region: region, secrets: ["MAXICASH_WEBHOOK_SECRET"] }, async (req, res) => {
     const db = getDb();
     const params = { ...req.query, ...req.body };
-    
+
     const reference = params.reference || params.Reference;
     const status = params.status || params.Status;
 
@@ -189,7 +190,7 @@ exports.maxicashWebhook = onRequest({ region: region, secrets: ["MAXICASH_WEBHOO
             await db.runTransaction(async (transaction) => {
                 const paymentRef = db.collection('paiements').doc(reference);
                 const paymentDoc = await transaction.get(paymentRef);
-                
+
                 if (!paymentDoc.exists || paymentDoc.data().statut !== 'en_attente') return;
                 const paymentData = paymentDoc.data();
 
@@ -200,7 +201,7 @@ exports.maxicashWebhook = onRequest({ region: region, secrets: ["MAXICASH_WEBHOO
                     factureDoc = await transaction.get(factureRef);
                 }
 
-                transaction.update(paymentRef, { 
+                transaction.update(paymentRef, {
                     statut: 'valide',
                     paymentStatus: 'success',
                     datePaiement: getFieldValue().serverTimestamp()
@@ -213,7 +214,10 @@ exports.maxicashWebhook = onRequest({ region: region, secrets: ["MAXICASH_WEBHOO
 
                     transaction.update(factureRef, {
                         paymentStatus: 'success',
-                        etapeDossier: 'paye'
+                        etapeDossier: 'paye',
+                        methodePaiement: f.methodePaiement || 'maxicash',
+                        datePaiement: getFieldValue().serverTimestamp(),
+                        dateUpdate: getFieldValue().serverTimestamp()
                     });
                 }
 
@@ -250,18 +254,18 @@ exports.maxicashWebhook = onRequest({ region: region, secrets: ["MAXICASH_WEBHOO
         }
 
         return res.status(200).send("OK");
-    } catch (e) { 
+    } catch (e) {
         console.error("Erreur Webhook MaxiCash:", e);
-        return res.status(500).send("Error"); 
+        return res.status(500).send("Error");
     }
 });
 
 /**
  * 3. TRIGGER PAIEMENT
  */
-exports.onPaymentStatusUpdated = onDocumentUpdated({ 
-    document: 'factures/{factureId}', 
-    region: region 
+exports.onPaymentStatusUpdated = onDocumentUpdated({
+    document: 'factures/{factureId}',
+    region: region
 }, async (event) => {
     const db = getDb();
     const newData = event.data.after.data();
@@ -276,7 +280,7 @@ exports.onPaymentStatusUpdated = onDocumentUpdated({
 
         try {
             await services.internal.sendPushNotification(targetLocataireId, "Paiement Validé ! ✅", `Votre réservation pour la maison ${refMaison} est confirmée.`, { propertyId, contractId });
-            if (propertyId) {
+            if (propertyId && propertyId !== 'SERVICE') {
                 const propDoc = await db.collection('proprietes').doc(propertyId).get();
                 const bailleurId = newData.bailleurId || (propDoc.exists ? propDoc.data().bailleurId : null);
                 if (bailleurId) {
@@ -290,9 +294,9 @@ exports.onPaymentStatusUpdated = onDocumentUpdated({
 /**
  * 4. AUTOMATISATION : Mise à jour du statut de la propriété
  */
-exports.onFactureReserved = onDocumentUpdated({ 
-    document: 'factures/{factureId}', 
-    region: region 
+exports.onFactureReserved = onDocumentUpdated({
+    document: 'factures/{factureId}',
+    region: region
 }, async (event) => {
     const db = getDb();
     const newData = event.data.after.data();
@@ -300,7 +304,7 @@ exports.onFactureReserved = onDocumentUpdated({
 
     if (newData.paymentStatus === 'success' && oldData.paymentStatus !== 'success') {
         const propertyId = newData.propertyId;
-        if (propertyId) {
+        if (propertyId && propertyId !== 'SERVICE') {
             try {
                 await db.collection('proprietes').doc(propertyId).update({
                     status: 'reserved',

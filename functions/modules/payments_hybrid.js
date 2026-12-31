@@ -109,10 +109,18 @@ exports.initiateHybridPayment = onCall({ region: region }, async (request) => {
     const factureReference = metadata?.factureReference || metadata?.factureId || null;
 
     await db.collection('pending_payments').doc(hybridRef).set({
-        userId, serviceId, serviceType: serviceType || 'standard',
-        factureReference, amountTotal, montantRemise: safeMontantRemise,
-        fromWallet: deduction.dBalance, fromBonus: deduction.dBonus, 
-        fromCashback: deduction.dCashback, fromCommission: deduction.dCommission,
+        userId,
+        serviceId,
+        serviceType: serviceType || 'standard',
+        factureReference,
+        amountTotal,
+        montantRemise: safeMontantRemise,
+        remiseLocataireUSD: parseFloat(metadata?.remiseLocataireUSD || 0),
+        avanceBailleurUSD: parseFloat(metadata?.avanceBailleurUSD || 0),
+        fromWallet: deduction.dBalance,
+        fromBonus: deduction.dBonus, 
+        fromCashback: deduction.dCashback,
+        fromCommission: deduction.dCommission,
         amountToPayGateway: reliquatPasserelle,
         isHybrid: deduction.totalDebited > 0 || safeMontantRemise > 0,
         status: "awaiting_gateway",
@@ -127,21 +135,44 @@ exports.initiateHybridPayment = onCall({ region: region }, async (request) => {
     };
 });
 
-// --- 2. PAIEMENT 100% CASH (STANDARD) ---
+// --- 2. PAIEMENT 100% CASH (STANDARD - ALIGNÉ FactureModel) ---
 exports.initiateStandardPayment = onCall({ region: region }, async (request) => {
     const db = getDb();
     if (!request.auth) throw new HttpsError('unauthenticated', 'Connectez-vous.');
     const { bienId, refBien, montantTotal, montantWallet } = request.data;
     await checkWalletAccess(db, request.auth.uid);
 
+    const total = parseFloat(montantTotal || 0);
+    const walletPart = parseFloat(montantWallet || 0);
+    const externePart = Math.max(0, total - walletPart);
+
     const factureRef = db.collection('factures').doc();
     await db.runTransaction(async (t) => {
         t.set(factureRef, {
-            clientId: request.auth.uid, propertyId: bienId, refBien: refBien, methodePaiement: 'cash',
-            status: 'pending', montantTotal: montantTotal, montantAPayer: montantTotal - montantWallet,
-            montantWallet: montantWallet, dateCreation: getFieldValue().serverTimestamp()
+            id: factureRef.id,
+            clientId: request.auth.uid,
+            propertyId: bienId,
+            refMaison: refBien || '',
+            methodePaiement: 'cash',
+            paymentStatus: 'pending',
+            etapeDossier: 'nouveau',
+            totalUSD: total,
+            totalNetUSD: total,
+            montantExterne: externePart,
+            montantWallet: walletPart,
+            dateCreation: getFieldValue().serverTimestamp()
         });
-        t.update(db.collection('proprietes').doc(bienId), { status: 'en_attente_cash' });
+
+        if (bienId && bienId !== 'SERVICE') {
+            const propRef = db.collection('proprietes').doc(bienId);
+            const propSnap = await t.get(propRef);
+            if (propSnap.exists) {
+                t.update(propRef, {
+                    status: 'en_attente_cash',
+                    updatedAt: getFieldValue().serverTimestamp()
+                });
+            }
+        }
     });
     return { factureId: factureRef.id };
 });
@@ -159,7 +190,7 @@ exports.transferCredits = onCall({ region: region }, async (request) => {
     }
 
     const senderAuth = await checkWalletAccess(db, senderUid);
-    const senderName = senderAuth.userData.displayName || "Expéditeur";
+    const senderName = senderAuth.userData.displayName || senderAuth.userData.nom || "Expéditeur";
 
     return await db.runTransaction(async (transaction) => {
         const indexRef = db.collection('phone_index').doc(receiverPhone);
@@ -170,14 +201,15 @@ exports.transferCredits = onCall({ region: region }, async (request) => {
         if (senderUid === receiverUid) throw new HttpsError('invalid-argument', 'Impossible de transférer vers soi-même.');
 
         const receiverUserDoc = await transaction.get(db.collection('utilisateurs').doc(receiverUid));
-        const receiverName = receiverUserDoc.data().displayName || "Destinataire";
+        const receiverData = receiverUserDoc.exists ? receiverUserDoc.data() : {};
+        const receiverName = receiverData.displayName || receiverData.nom || "Destinataire";
 
         const senderWalletRef = db.collection('wallets').doc(senderUid);
         const senderSnap = await transaction.get(senderWalletRef);
         const receiverWalletRef = db.collection('wallets').doc(receiverUid);
-        const receiverWalletSnap = await transaction.get(receiverWalletRef);
+        await transaction.get(receiverWalletRef);
 
-        const walletData = senderSnap.data();
+        const walletData = senderSnap.data() || {};
         const deduction = exports.calculateWalletDeduction(walletData, transferAmount);
         
         if (deduction.totalDebited < transferAmount) throw new HttpsError('failed-precondition', 'Solde insuffisant.');
@@ -190,13 +222,13 @@ exports.transferCredits = onCall({ region: region }, async (request) => {
             lastUpdate: getFieldValue().serverTimestamp() 
         });
         
-        transaction.update(receiverWalletRef, { 
+        transaction.set(receiverWalletRef, { 
             balance: getFieldValue().increment(deduction.dBalance),
             bonusBalance: getFieldValue().increment(deduction.dBonus),
             cashback_balance: getFieldValue().increment(deduction.dCashback),
             commission_balance: getFieldValue().increment(deduction.dCommission),
             lastUpdate: getFieldValue().serverTimestamp() 
-        });
+        }, { merge: true });
 
         const participants = [senderUid, receiverUid];
 
@@ -358,6 +390,8 @@ exports.annulerReservationEtRembourser = onCall({ region: region }, async (reque
 
         t.update(factureRef, {
             remboursementEffectue: true,
+            paymentStatus: 'refunded',
+            etapeDossier: 'annule',
             dateRemboursement: getFieldValue().serverTimestamp(),
         });
 

@@ -13,7 +13,13 @@ exports.finalizeManualPayment = onCall({ region: 'europe-west1' }, async (reques
     const verifiedAdminId = request.auth.uid;
 
     const { factureId, userId, amount, propertyId, ok, sourcePaiement, motif } = request.data;
+    if (!factureId || !userId) {
+        throw new HttpsError('invalid-argument', 'factureId et userId sont requis.');
+    }
+
     const db = admin.firestore();
+    const safeAmount = Number(amount) || 0;
+    const isValidProperty = Boolean(propertyId && propertyId !== 'SERVICE');
 
     // ==========================================
     // 1. CAS DU REJET (ok === false)
@@ -22,44 +28,45 @@ exports.finalizeManualPayment = onCall({ region: 'europe-west1' }, async (reques
         await db.runTransaction(async (t) => {
             const factureRef = db.collection('factures').doc(factureId);
 
-            // ----------------------------------------------------
-            // ÉTAPE 1 : TOUTES LES LECTURES (READS) EN PREMIER
-            // ----------------------------------------------------
+            // ÉTAPE 1 : TOUTES LES LECTURES EN PREMIER
+            const factureSnap = await t.get(factureRef);
             let pendingSnap = null;
-            if (propertyId) {
-                // Lecture de la réservation en attente avant toute écriture
-                pendingSnap = await t.get(
-                    db.collection('pending_payments')
-                        .where('serviceId', '==', propertyId)
-                        .where('userId', '==', userId)
-                        .where('status', '==', 'awaiting_gateway')
-                        .limit(1)
-                );
+            let propSnap = null;
+
+            if (isValidProperty) {
+                const propertyRef = db.collection('proprietes').doc(propertyId);
+                [propSnap, pendingSnap] = await Promise.all([
+                    t.get(propertyRef),
+                    t.get(
+                        db.collection('pending_payments')
+                            .where('serviceId', '==', propertyId)
+                            .where('userId', '==', userId)
+                            .where('status', '==', 'awaiting_gateway')
+                            .limit(1)
+                    )
+                ]);
             }
 
-            // ----------------------------------------------------
-            // ÉTAPE 2 : TOUTES LES ÉCRITURES (WRITES) ENSUITE
-            // ----------------------------------------------------
-            
-            // 1. Mettre la facture au statut rejeté
-            t.update(factureRef, {
-                paymentStatus: 'failed',
-                etapeDossier: 'rejete',
-                motifRejet: motif || null,
-                agentValidationId: verifiedAdminId,
-                dateAnnulation: admin.firestore.FieldValue.serverTimestamp()
-            });
-
-            // 2. Libération explicite de la propriété & annulation du pending payment
-            if (propertyId) {
-                // A. Remise en disponibilité du logement
-                const propertyRef = db.collection('proprietes').doc(propertyId);
-                t.update(propertyRef, {
-                    status: 'disponible',
-                    reservedAt: admin.firestore.FieldValue.delete()
+            // ÉTAPE 2 : TOUTES LES ÉCRITURES ENSUITE
+            if (factureSnap.exists) {
+                t.update(factureRef, {
+                    paymentStatus: 'failed',
+                    etapeDossier: 'rejete',
+                    motifRejet: motif || null,
+                    agentValidationId: verifiedAdminId,
+                    dateActionAdmin: admin.firestore.FieldValue.serverTimestamp(),
+                    dateAnnulation: admin.firestore.FieldValue.serverTimestamp()
                 });
+            }
 
-                // B. Annulation du paiement en attente
+            if (isValidProperty) {
+                if (propSnap && propSnap.exists) {
+                    t.update(db.collection('proprietes').doc(propertyId), {
+                        status: 'disponible',
+                        reservedAt: admin.firestore.FieldValue.delete()
+                    });
+                }
+
                 if (pendingSnap && !pendingSnap.empty) {
                     t.update(pendingSnap.docs[0].ref, {
                         status: 'cancelled',
@@ -68,13 +75,12 @@ exports.finalizeManualPayment = onCall({ region: 'europe-west1' }, async (reques
                 }
             }
 
-            // 3. Créer une trace d'annulation dans le Ledger des transactions
             const txRef = db.collection('transactions').doc();
             t.set(txRef, {
                 userId,
                 factureId,
-                propertyId: propertyId || null,
-                amount,
+                propertyId: isValidProperty ? propertyId : null,
+                amount: safeAmount,
                 type: sourcePaiement === 'MANUEL' ? 'ACHAT_MANUEL_REJECTED' : 'ACHAT_CASH_REJECTED',
                 isPositive: false,
                 method: sourcePaiement || 'CASH',
@@ -102,35 +108,26 @@ exports.finalizeManualPayment = onCall({ region: 'europe-west1' }, async (reques
 
     const walletData = walletDoc.data();
     const factureData = factureDoc.data();
-    const montantWalletPrevu = factureData.montantWallet || 0;
-    const totalAmount = parseFloat(factureData.totalNetUSD || factureData.montantTotal || 0);
+    const montantWalletPrevu = Number(factureData.montantWallet || 0);
 
     let walletDebits = null;
     if (montantWalletPrevu > 0) {
-        const montantWalletFinal = parseFloat(montantWalletPrevu);
-        // Récupération de la part locataire (frais de service) pour baser le plafond des promos (25%)
-        const baseServiceFees = parseFloat(factureData.partLocataire || 0);
-        
-        walletDebits = calculateWalletDeduction(walletData, montantWalletFinal, 0.25, baseServiceFees);
+        const baseServiceFees = Number(factureData.partLocataire || 0);
+        walletDebits = calculateWalletDeduction(walletData, montantWalletPrevu, 0.25, baseServiceFees);
     }
 
     // --- CALCUL DU NOUVEAU RELIQUAT ET DU TÉMOIN DE RÉINVESTISSEMENT ---
-    const currentReliquat = parseFloat(walletData.reliquatRemboursement || 0);
-    const dBal = walletDebits ? (walletDebits.dBalance || walletDebits.fromWallet || 0) : 0;
-    
-    // Le reliquat diminue du montant de la balance utilisé
+    const currentReliquat = Number(walletData.reliquatRemboursement || 0);
+    const dBal = walletDebits ? Number(walletDebits.dBalance || walletDebits.fromWallet || 0) : 0;
+
     const nouveauReliquat = Math.max(0, Math.round((currentReliquat - dBal) * 100) / 100);
-    
-    // Si le client a utilisé sa balance/reliquat dans la transaction, il a "joué le jeu" du réinvestissement
     const aUtiliseSonRemboursement = dBal > 0;
     const nouveauHasReinvested = aUtiliseSonRemboursement ? true : Boolean(walletData.hasReinvested);
 
-    // On enrichit l'objet walletDebits avec les champs attendus par transaction_core.js
     if (walletDebits) {
         walletDebits.reliquatRemboursement = Number(nouveauReliquat.toFixed(2));
         walletDebits.hasReinvested = Boolean(nouveauHasReinvested);
     } else if (currentReliquat > 0) {
-        // Même s'il n'y a pas d'autre débit wallet mais qu'il solde son reliquat
         walletDebits = {
             dBalance: 0,
             dBonus: 0,
@@ -143,14 +140,17 @@ exports.finalizeManualPayment = onCall({ region: 'europe-west1' }, async (reques
 
     const isManuel = sourcePaiement === 'MANUEL';
     const paymentType = isManuel ? 'ACHAT_MANUEL' : 'ACHAT_CASH';
+    const finalAmount = safeAmount > 0
+        ? safeAmount
+        : Number(factureData.totalNetUSD ?? factureData.totalUSD ?? factureData.montantTotal ?? 0);
 
     await finalizeTransactionCore({
         userId,
         factureId,
-        amount,
+        amount: finalAmount,
         type: paymentType,
         methodePaiementFinale: paymentType,
-        propertyId,
+        propertyId: isValidProperty ? propertyId : null,
         isHybrid: false,
         metadata: {
             adminId: verifiedAdminId,

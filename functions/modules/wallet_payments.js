@@ -85,10 +85,18 @@ exports.finalizeWalletPayment = onCall({ region: 'europe-west1' }, async (reques
             if (!clientFactureData) {
                 throw new HttpsError('not-found', 'Facture introuvable et aucune donnée transmise.');
             }
+            const sanitized = { ...clientFactureData };
+            delete sanitized.remboursementEffectue;
+            delete sanitized.bonusApplied;
+            delete sanitized.bonusBailleurApplied;
+
             await factureRef.set({
-                ...clientFactureData,
+                ...sanitized,
+                id: factureId,
                 clientId: userId,
+                methodePaiement: 'wallet',
                 paymentStatus: 'pending',
+                etapeDossier: sanitized.etapeDossier || 'nouveau',
                 createdAt: admin.firestore.FieldValue.serverTimestamp()
             });
             factureSnap = await factureRef.get();
@@ -100,13 +108,20 @@ exports.finalizeWalletPayment = onCall({ region: 'europe-west1' }, async (reques
             throw new HttpsError('permission-denied', 'Accès non autorisé à cette facture.');
         }
 
-        // 🛠️ CORRECTION DU CALCUL DU MONTANT : On regarde totalUSD, puis totalNetUSD (si > 0), puis loyer
-        const totalAmount = parseFloat(factureData.totalUSD || factureData.totalNetUSD || factureData.montantTotal || factureData.loyer || 0);
-        
+        // Priorité au montant net (si > 0), puis totalUSD, puis fallbacks
+        const totalNet = Number(factureData.totalNetUSD || 0);
+        const totalUSD = Number(factureData.totalUSD || 0);
+        const totalAmount = totalNet > 0
+            ? totalNet
+            : (totalUSD > 0 ? totalUSD : Number(factureData.montantTotal || factureData.loyer || 0));
+
         console.log(`📊 [DEBUG FACTURE] Valeurs brutes lues -> totalUSD: ${factureData.totalUSD}, totalNetUSD: ${factureData.totalNetUSD}, montantWallet: ${factureData.montantWallet}`);
         console.log(`🎯 [DEBUG FACTURE] Montant total retenu pour la facture (totalAmount): ${totalAmount}`);
 
-        // --- LECTURE DU WALLET ET CALCUL INTELLIGENT DE LA DÉDUCTION ---
+        if (totalAmount <= 0) {
+            throw new HttpsError('invalid-argument', 'Montant de facture invalide.');
+        }
+
         const walletRef = db.collection('wallets').doc(userId);
         const walletDoc = await walletRef.get();
 
@@ -115,19 +130,15 @@ exports.finalizeWalletPayment = onCall({ region: 'europe-west1' }, async (reques
         }
 
         const currentWallet = walletDoc.data();
-
-        // 🧠 CALCUL DE LA DÉDUCTION
         const deduction = calculateWalletDeductionForPayment(currentWallet, totalAmount);
 
         console.log(`⚖️ [DEBUG COMPARAISON] Total requis: ${totalAmount} | Total couvert par le wallet: ${deduction.totalDebited}`);
 
-        // Si le total disponible dans le wallet ne couvre pas entièrement le montant de la facture
         if (deduction.totalDebited < totalAmount) {
             console.warn(`❌ [DEBUG ERREUR] Solde insuffisant ! Requis: ${totalAmount}, Disponible couvert: ${deduction.totalDebited}`);
             throw new HttpsError('failed-precondition', `Le solde total de votre portefeuille est insuffisant pour couvrir cette facture. Requis: ${totalAmount}, Couvert: ${deduction.totalDebited}`);
         }
 
-        // --- CALCUL DU RELIQUAT ET DU TÉMOIN ANTI-FRAUDE ---
         const currentReliquat = parseFloat(currentWallet.reliquatRemboursement || 0);
         const nouveauReliquat = Math.max(0, Math.round((currentReliquat - deduction.dBalance) * 100) / 100);
         const aUtiliseSonRemboursement = deduction.dBalance > 0;
@@ -142,13 +153,14 @@ exports.finalizeWalletPayment = onCall({ region: 'europe-west1' }, async (reques
             hasReinvested: Boolean(nouveauHasReinvested)
         };
 
-        // --- EXÉCUTION DE LA TRANSACTION UNIQUE VIA LE CORE LEDGER ---
+        const targetPropertyId = propertyId || factureData.propertyId;
+
         await finalizeTransactionCore({
             userId,
             factureId,
             amount: totalAmount,
             type: 'ACHAT_WALLET',
-            propertyId: propertyId || factureData.propertyId,
+            propertyId: targetPropertyId && targetPropertyId !== 'SERVICE' ? targetPropertyId : null,
             isHybrid: false,
             metadata: {
                 source: 'WALLET_100_PERCENT',
