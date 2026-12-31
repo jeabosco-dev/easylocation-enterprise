@@ -1,19 +1,20 @@
+import 'dart:io' show File, Platform;
+import 'dart:typed_data';
+
+import 'package:cached_network_image/cached_network_image.dart';
+import 'package:easylocation_mvp/providers/user_profile_provider.dart';
 import 'package:easylocation_mvp/screens/verification_otp_update_phone_page.dart';
+import 'package:easylocation_mvp/services/user_service.dart';
+import 'package:easylocation_mvp/utils/validations.dart';
+import 'package:firebase_auth/firebase_auth.dart';
+import 'package:firebase_storage/firebase_storage.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
-import 'package:image_picker/image_picker.dart';
-import 'package:firebase_storage/firebase_storage.dart';
-import 'package:provider/provider.dart';
-import 'dart:io';
-import 'package:flutter/foundation.dart' show kIsWeb;
-import 'package:flutter_image_compress/flutter_image_compress.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter_cache_manager/flutter_cache_manager.dart';
-
-import 'package:easylocation_mvp/utils/validations.dart';
-import 'package:easylocation_mvp/providers/user_profile_provider.dart';
-import 'package:easylocation_mvp/services/user_service.dart';
-import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter_image_compress/flutter_image_compress.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:provider/provider.dart';
 
 class ModificationProfilPage extends StatefulWidget {
   final String role;
@@ -24,25 +25,36 @@ class ModificationProfilPage extends StatefulWidget {
   State<ModificationProfilPage> createState() => _ModificationProfilPageState();
 }
 
-class _ModificationProfilPageState extends State<ModificationProfilPage> with Validations {
+class _ModificationProfilPageState extends State<ModificationProfilPage>
+    with Validations {
   final _formKey = GlobalKey<FormState>();
   final _userService = UserService();
   final _storage = FirebaseStorage.instance;
   final _picker = ImagePicker();
 
-  late TextEditingController _nomCtrl, _postnomCtrl, _prenomCtrl, _emailCtrl, 
-                             _telephoneCtrl, _numeroCtrl, _avenueCtrl, 
-                             _quartierCtrl, _communeCtrl;
+  late TextEditingController _nomCtrl,
+      _postnomCtrl,
+      _prenomCtrl,
+      _emailCtrl,
+      _telephoneCtrl,
+      _numeroCtrl,
+      _avenueCtrl,
+      _quartierCtrl,
+      _communeCtrl;
 
   bool _isSaving = false;
   String? _imageUrl;
   String? _initialPhone;
 
+  bool get _isMobilePlatform =>
+      !kIsWeb && (Platform.isAndroid || Platform.isIOS);
+
   @override
   void initState() {
     super.initState();
-    final user = Provider.of<UserProfileProvider>(context, listen: false).userData;
-    
+    final user =
+        Provider.of<UserProfileProvider>(context, listen: false).userData;
+
     _nomCtrl = TextEditingController(text: user?.nom);
     _postnomCtrl = TextEditingController(text: user?.postnom);
     _prenomCtrl = TextEditingController(text: user?.prenom);
@@ -51,7 +63,7 @@ class _ModificationProfilPageState extends State<ModificationProfilPage> with Va
     _avenueCtrl = TextEditingController(text: user?.avenue);
     _quartierCtrl = TextEditingController(text: user?.quartier);
     _communeCtrl = TextEditingController(text: user?.commune);
-    
+
     _imageUrl = user?.imageUrl;
     _initialPhone = user?.telephone.replaceAll('+243', '').trim();
     _telephoneCtrl = TextEditingController(text: _initialPhone);
@@ -59,9 +71,15 @@ class _ModificationProfilPageState extends State<ModificationProfilPage> with Va
 
   @override
   void dispose() {
-    _nomCtrl.dispose(); _postnomCtrl.dispose(); _prenomCtrl.dispose();
-    _emailCtrl.dispose(); _telephoneCtrl.dispose(); _numeroCtrl.dispose();
-    _avenueCtrl.dispose(); _quartierCtrl.dispose(); _communeCtrl.dispose();
+    _nomCtrl.dispose();
+    _postnomCtrl.dispose();
+    _prenomCtrl.dispose();
+    _emailCtrl.dispose();
+    _telephoneCtrl.dispose();
+    _numeroCtrl.dispose();
+    _avenueCtrl.dispose();
+    _quartierCtrl.dispose();
+    _communeCtrl.dispose();
     super.dispose();
   }
 
@@ -69,25 +87,44 @@ class _ModificationProfilPageState extends State<ModificationProfilPage> with Va
   Future<void> _showPhotoOptions() async {
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
-      builder: (context) => SafeArea(
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetContext) => SafeArea(
         child: Wrap(
           children: [
-            ListTile(
-              leading: const Icon(Icons.camera_alt, color: Colors.blue),
-              title: const Text("Prendre une photo"),
-              onTap: () { Navigator.pop(context); _pickAndUploadImage(ImageSource.camera); },
-            ),
+            if (_isMobilePlatform)
+              ListTile(
+                leading: const Icon(Icons.camera_alt, color: Colors.blue),
+                title: const Text("Prendre une photo"),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _pickAndUploadImage(ImageSource.camera);
+                },
+              ),
             ListTile(
               leading: const Icon(Icons.photo_library, color: Colors.green),
-              title: const Text("Choisir depuis la galerie"),
-              onTap: () { Navigator.pop(context); _pickAndUploadImage(ImageSource.gallery); },
+              title: Text(
+                _isMobilePlatform
+                    ? "Choisir depuis la galerie"
+                    : "Choisir une image sur l'ordinateur",
+              ),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                _pickAndUploadImage(ImageSource.gallery);
+              },
             ),
             if (_imageUrl != null && _imageUrl!.isNotEmpty)
               ListTile(
                 leading: const Icon(Icons.delete, color: Colors.red),
-                title: const Text("Supprimer la photo", style: TextStyle(color: Colors.red)),
-                onTap: () { Navigator.pop(context); setState(() => _imageUrl = null); },
+                title: const Text(
+                  "Supprimer la photo",
+                  style: TextStyle(color: Colors.red),
+                ),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  setState(() => _imageUrl = null);
+                },
               ),
           ],
         ),
@@ -96,48 +133,85 @@ class _ModificationProfilPageState extends State<ModificationProfilPage> with Va
   }
 
   Future<void> _pickAndUploadImage(ImageSource source) async {
-    final XFile? pickedFile = await _picker.pickImage(source: source);
+    final effectiveSource = (!_isMobilePlatform && source == ImageSource.camera)
+        ? ImageSource.gallery
+        : source;
+
+    final XFile? pickedFile = await _picker.pickImage(source: effectiveSource);
     if (pickedFile == null) return;
 
-    setState(() => _isSaving = true);
-    try {
-      final uid = FirebaseAuth.instance.currentUser!.uid;
-      XFile fileToUpload = pickedFile;
+    final currentUser = FirebaseAuth.instance.currentUser;
+    if (currentUser == null) {
+      if (mounted) {
+        _showSnackBar("Utilisateur non connecté.", Colors.red);
+      }
+      return;
+    }
 
-      if (!kIsWeb) {
-        final targetPath = '${pickedFile.path.substring(0, pickedFile.path.lastIndexOf('.'))}_compressed.jpg';
+    if (!mounted) return;
+    setState(() => _isSaving = true);
+
+    try {
+      final uid = currentUser.uid;
+      final String timestamp = DateTime.now().millisecondsSinceEpoch.toString();
+      final Reference ref =
+          _storage.ref().child('profils').child(uid).child('$timestamp.jpg');
+
+      Uint8List dataToUpload;
+
+      if (_isMobilePlatform) {
+        final lastDot = pickedFile.path.lastIndexOf('.');
+        final basePath =
+            lastDot > 0 ? pickedFile.path.substring(0, lastDot) : pickedFile.path;
+        final targetPath = '${basePath}_compressed.jpg';
+
         final compressedFile = await FlutterImageCompress.compressAndGetFile(
-          pickedFile.path, targetPath, quality: 60, minWidth: 600, minHeight: 600,
+          pickedFile.path,
+          targetPath,
+          quality: 60,
+          minWidth: 600,
+          minHeight: 600,
         );
-        if (compressedFile != null) fileToUpload = XFile(compressedFile.path);
+
+        if (compressedFile != null) {
+          dataToUpload = await File(compressedFile.path).readAsBytes();
+        } else {
+          dataToUpload = await pickedFile.readAsBytes();
+        }
+      } else {
+        dataToUpload = await pickedFile.readAsBytes();
       }
 
-      final String timestamp = DateTime.now().millisecondsSinceEpoch.toString();
-      Reference ref = _storage.ref().child('profils').child(uid).child('$timestamp.jpg');
-      
-      await ref.putFile(File(fileToUpload.path));
+      await ref.putData(
+        dataToUpload,
+        SettableMetadata(contentType: 'image/jpeg'),
+      );
       final url = await ref.getDownloadURL();
 
-      if (_imageUrl != null && _imageUrl!.isNotEmpty) {
-        await DefaultCacheManager().removeFile(_imageUrl!);
+      final previousUrl = _imageUrl;
+      if (_isMobilePlatform && previousUrl != null && previousUrl.isNotEmpty) {
+        try {
+          await DefaultCacheManager().removeFile(previousUrl);
+        } catch (_) {
+          // Ignore les erreurs de cache local
+        }
       }
 
+      if (!mounted) return;
       setState(() => _imageUrl = url);
     } on FirebaseException catch (e, stack) {
       debugPrint("========== STORAGE ==========");
       debugPrint("Code    : ${e.code}");
       debugPrint("Message : ${e.message}");
       debugPrint(stack.toString());
-
-      _showSnackBar("Storage : ${e.code}", Colors.red);
+      if (mounted) _showSnackBar("Storage : ${e.code}", Colors.red);
     } catch (e, stack) {
       debugPrint("========== ERROR ==========");
       debugPrint(e.toString());
       debugPrint(stack.toString());
-
-      _showSnackBar(e.toString(), Colors.red);
+      if (mounted) _showSnackBar(e.toString(), Colors.red);
     } finally {
-      setState(() => _isSaving = false);
+      if (mounted) setState(() => _isSaving = false);
     }
   }
 
@@ -155,21 +229,26 @@ class _ModificationProfilPageState extends State<ModificationProfilPage> with Va
 
   void _showVerificationDialog(String fullPhone) {
     showDialog(
-      context: context, 
-      builder: (context) => AlertDialog(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
         title: const Text("Changement de numéro"),
-        content: Text("Nous devons vérifier le numéro $fullPhone. Envoyer un SMS ?"),
+        content: Text(
+          "Nous devons vérifier le numéro $fullPhone. Envoyer un SMS ?",
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Annuler")),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text("Annuler"),
+          ),
           ElevatedButton(
             onPressed: () {
-              Navigator.pop(context);
+              Navigator.pop(dialogContext);
               _sendSmsAndNavigate(fullPhone);
-            }, 
-            child: const Text("Vérifier")
+            },
+            child: const Text("Vérifier"),
           ),
         ],
-      )
+      ),
     );
   }
 
@@ -180,31 +259,46 @@ class _ModificationProfilPageState extends State<ModificationProfilPage> with Va
         phoneNumber: fullPhone,
         verificationCompleted: (PhoneAuthCredential credential) {
           if (mounted) {
-             Navigator.push(context, MaterialPageRoute(builder: (_) => VerificationOtpUpdatePhonePage(
-              verificationId: '', 
-              telephone: fullPhone,
-              autoCredential: credential,
-              onVerificationComplete: _performUpdate,
-            )));
+            Navigator.push(
+              context,
+              MaterialPageRoute(
+                builder: (_) => VerificationOtpUpdatePhonePage(
+                  verificationId: '',
+                  telephone: fullPhone,
+                  autoCredential: credential,
+                  onVerificationComplete: _performUpdate,
+                ),
+              ),
+            );
           }
         },
         verificationFailed: (FirebaseAuthException e) {
-          _showSnackBar("Échec de l'envoi : ${e.message}", Colors.red);
-          setState(() => _isSaving = false);
+          if (mounted) {
+            _showSnackBar("Échec de l'envoi : ${e.message}", Colors.red);
+            setState(() => _isSaving = false);
+          }
         },
         codeSent: (String vid, int? resendToken) {
+          if (!mounted) return;
           setState(() => _isSaving = false);
-          Navigator.push(context, MaterialPageRoute(builder: (_) => VerificationOtpUpdatePhonePage(
-            verificationId: vid,
-            telephone: fullPhone,
-            onVerificationComplete: _performUpdate,
-          )));
+          Navigator.push(
+            context,
+            MaterialPageRoute(
+              builder: (_) => VerificationOtpUpdatePhonePage(
+                verificationId: vid,
+                telephone: fullPhone,
+                onVerificationComplete: _performUpdate,
+              ),
+            ),
+          );
         },
         codeAutoRetrievalTimeout: (String vid) {},
       );
     } catch (e) {
-      _showSnackBar("Erreur : $e", Colors.red);
-      setState(() => _isSaving = false);
+      if (mounted) {
+        _showSnackBar("Erreur : $e", Colors.red);
+        setState(() => _isSaving = false);
+      }
     }
   }
 
@@ -214,7 +308,7 @@ class _ModificationProfilPageState extends State<ModificationProfilPage> with Va
 
     try {
       final uid = provider.userData!.uid;
-      
+
       final Map<String, dynamic> updates = {
         'nom': _nomCtrl.text.trim().toUpperCase(),
         'postnom': _postnomCtrl.text.trim(),
@@ -223,17 +317,15 @@ class _ModificationProfilPageState extends State<ModificationProfilPage> with Va
         'email': _emailCtrl.text.trim(),
         'telephone': "+243${_telephoneCtrl.text.trim()}",
         'imageUrl': _imageUrl ?? '',
-        
         'adresse_complete': {
           'numero': _numeroCtrl.text.trim(),
           'avenue': _avenueCtrl.text.trim(),
           'quartier': _quartierCtrl.text.trim(),
           'commune': _communeCtrl.text.trim(),
-          'ville': 'Bukavu',      
-          'province': 'Sud-Kivu', 
-          'pays': 'RDC',          
+          'ville': 'Bukavu',
+          'province': 'Sud-Kivu',
+          'pays': 'RDC',
         },
-
         'numeroMaison': _numeroCtrl.text.trim(),
         'avenue': _avenueCtrl.text.trim(),
         'quartier': _quartierCtrl.text.trim(),
@@ -243,10 +335,12 @@ class _ModificationProfilPageState extends State<ModificationProfilPage> with Va
       await _userService.updateProfile(uid, updates);
       await provider.refreshUser();
 
-      _showSnackBar("Profil mis à jour ! ✅", Colors.green);
-      if (mounted && Navigator.canPop(context)) Navigator.pop(context);
+      if (mounted) {
+        _showSnackBar("Profil mis à jour ! ✅", Colors.green);
+        if (Navigator.canPop(context)) Navigator.pop(context);
+      }
     } catch (e) {
-      _showSnackBar("Erreur : $e", Colors.red);
+      if (mounted) _showSnackBar("Erreur : $e", Colors.red);
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -256,7 +350,7 @@ class _ModificationProfilPageState extends State<ModificationProfilPage> with Va
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(title: const Text("Modifier mon Profil"), elevation: 0),
-      body: _isSaving 
+      body: _isSaving
           ? const Center(child: CircularProgressIndicator())
           : SingleChildScrollView(
               padding: const EdgeInsets.all(16),
@@ -266,28 +360,67 @@ class _ModificationProfilPageState extends State<ModificationProfilPage> with Va
                   children: [
                     _buildPhotoHeader(),
                     const SizedBox(height: 25),
-                    _buildTextField(_nomCtrl, "Nom", Icons.person, validator: (v) => requiredField(v, "Nom")),
-                    _buildTextField(_postnomCtrl, "Postnom", Icons.person_outline, validator: (v) => requiredField(v, "Postnom")),
-                    // Prénom rendu optionnel ici
-                    _buildTextField(_prenomCtrl, "Prénom (Facultatif)", Icons.person_outline),
-                    _buildTextField(_emailCtrl, "E-mail (Facultatif)", Icons.email, type: TextInputType.emailAddress),
                     _buildTextField(
-                      _telephoneCtrl, "Téléphone", Icons.phone, 
-                      type: TextInputType.phone, prefix: "+243 ", isPhone: true,
-                      validator: validatePhoneNumber
+                      _nomCtrl,
+                      "Nom",
+                      Icons.person,
+                      validator: (v) => requiredField(v, "Nom"),
+                    ),
+                    _buildTextField(
+                      _postnomCtrl,
+                      "Postnom",
+                      Icons.person_outline,
+                      validator: (v) => requiredField(v, "Postnom"),
+                    ),
+                    // Prénom rendu optionnel ici
+                    _buildTextField(
+                      _prenomCtrl,
+                      "Prénom (Facultatif)",
+                      Icons.person_outline,
+                    ),
+                    _buildTextField(
+                      _emailCtrl,
+                      "E-mail (Facultatif)",
+                      Icons.email,
+                      type: TextInputType.emailAddress,
+                    ),
+                    _buildTextField(
+                      _telephoneCtrl,
+                      "Téléphone",
+                      Icons.phone,
+                      type: TextInputType.phone,
+                      prefix: "+243 ",
+                      isPhone: true,
+                      validator: validatePhoneNumber,
                     ),
                     const Divider(height: 40),
-                    const Text("Adresse", style: TextStyle(fontWeight: FontWeight.bold)),
+                    const Text(
+                      "Adresse",
+                      style: TextStyle(fontWeight: FontWeight.bold),
+                    ),
                     const SizedBox(height: 15),
                     Row(
                       children: [
-                        Expanded(child: _buildTextField(_numeroCtrl, "N°", Icons.home)),
+                        Expanded(
+                          child: _buildTextField(_numeroCtrl, "N°", Icons.home),
+                        ),
                         const SizedBox(width: 10),
-                        Expanded(flex: 2, child: _buildTextField(_avenueCtrl, "Avenue", Icons.map)),
+                        Expanded(
+                          flex: 2,
+                          child: _buildTextField(_avenueCtrl, "Avenue", Icons.map),
+                        ),
                       ],
                     ),
-                    _buildTextField(_quartierCtrl, "Quartier", Icons.location_city),
-                    _buildTextField(_communeCtrl, "Commune", Icons.location_on),
+                    _buildTextField(
+                      _quartierCtrl,
+                      "Quartier",
+                      Icons.location_city,
+                    ),
+                    _buildTextField(
+                      _communeCtrl,
+                      "Commune",
+                      Icons.location_on,
+                    ),
                     const SizedBox(height: 30),
                     _buildSaveButton(),
                   ],
@@ -324,54 +457,77 @@ class _ModificationProfilPageState extends State<ModificationProfilPage> with Va
                   child: const Icon(Icons.person, size: 60, color: Colors.grey),
                 ),
           Positioned(
-            bottom: 0, 
-            right: 0, 
+            bottom: 0,
+            right: 0,
             child: FloatingActionButton.small(
-              onPressed: _showPhotoOptions, 
-              child: const Icon(Icons.camera_alt, size: 20)
-            )
+              onPressed: _showPhotoOptions,
+              child: const Icon(Icons.camera_alt, size: 20),
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildTextField(TextEditingController ctrl, String label, IconData icon, {TextInputType type = TextInputType.text, String? prefix, String? Function(String?)? validator, bool isPhone = false}) {
+  Widget _buildTextField(
+    TextEditingController ctrl,
+    String label,
+    IconData icon, {
+    TextInputType type = TextInputType.text,
+    String? prefix,
+    String? Function(String?)? validator,
+    bool isPhone = false,
+  }) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 15),
       child: TextFormField(
         controller: ctrl,
         keyboardType: type,
         decoration: InputDecoration(
-          labelText: label, 
-          prefixIcon: Icon(icon), 
-          prefixText: prefix, 
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10))
+          labelText: label,
+          prefixIcon: Icon(icon),
+          prefixText: prefix,
+          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10)),
         ),
         validator: validator,
-        inputFormatters: isPhone ? [FilteringTextInputFormatter.digitsOnly, LengthLimitingTextInputFormatter(9)] : null,
+        inputFormatters: isPhone
+            ? [
+                FilteringTextInputFormatter.digitsOnly,
+                LengthLimitingTextInputFormatter(9),
+              ]
+            : null,
       ),
     );
   }
 
   Widget _buildSaveButton() {
     return SizedBox(
-      width: double.infinity, height: 55,
+      width: double.infinity,
+      height: 55,
       child: ElevatedButton(
         onPressed: _handleSave,
         style: ElevatedButton.styleFrom(
-          backgroundColor: Colors.blue.shade700, 
-          foregroundColor: Colors.white, 
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))
+          backgroundColor: Colors.blue.shade700,
+          foregroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(10),
+          ),
         ),
-        child: const Text("ENREGISTRER LES MODIFICATIONS", style: TextStyle(fontWeight: FontWeight.bold)),
+        child: const Text(
+          "ENREGISTRER LES MODIFICATIONS",
+          style: TextStyle(fontWeight: FontWeight.bold),
+        ),
       ),
     );
   }
 
   void _showSnackBar(String msg, Color color) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: color, behavior: SnackBarBehavior.floating)
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: color,
+        behavior: SnackBarBehavior.floating,
+      ),
     );
   }
 }

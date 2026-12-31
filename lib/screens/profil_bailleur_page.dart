@@ -40,9 +40,40 @@ class ProfilBailleurPage extends StatefulWidget {
 }
 
 class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
-  Future<void> _handleRefresh(BuildContext context, String uid) async {
-    // Utilisation de .read pour ne pas écouter les changements durant le refresh
-    await context.read<UserProfileProvider>().loadUser(uid);
+  final PageController _pageController = PageController();
+  int _currentIndex = 0;
+
+  static const List<String> _titles = [
+    'Accueil',
+    'Mon espace',
+    'Services',
+    'Opportunités',
+  ];
+
+  @override
+  void dispose() {
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  void _onSelectTab(int index) {
+    if (index == _currentIndex) return;
+    setState(() => _currentIndex = index);
+    _pageController.animateToPage(
+      index,
+      duration: const Duration(milliseconds: 240),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
+  Future<void> _refreshProfileAndWallet(String uid) async {
+    await Future.wait([
+      context.read<UserProfileProvider>().loadUser(uid),
+      context.read<WalletProvider>().refreshAll(uid),
+    ]);
+  }
+
+  Future<void> _refreshWalletOnly(String uid) async {
     await context.read<WalletProvider>().refreshAll(uid);
   }
 
@@ -56,111 +87,150 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
       );
     }
 
-    return Consumer<UserProfileProvider>(
-      builder: (context, userProfile, child) {
-        final UserModel? userData = userProfile.userData;
-        final bool isLoading = userProfile.isLoading;
+    return Selector<UserProfileProvider, String>(
+      selector: (_, provider) => provider.userData?.uid ?? "",
+      builder: (context, uid, _) {
+        final provider = context.read<UserProfileProvider>();
+        final UserModel? userData = provider.userData;
 
-        if (isLoading || userData == null) {
+        if (provider.isLoading || userData == null || uid.isEmpty) {
           return const Scaffold(
             body: Center(child: CircularProgressIndicator()),
           );
         }
 
-        final String uid = userData.uid;
-
-        // Note : Le listener du Wallet est maintenant géré uniquement dans AuthWrapper.
-
+        // Note : Le listener du Wallet est géré uniquement dans AuthWrapper.
         return Scaffold(
           backgroundColor: Colors.grey[50],
           drawer: const AppDrawer(),
           appBar: AppBar(
-            title: const Text('Accueil',
-                style: TextStyle(
-                    fontWeight: FontWeight.bold, color: Colors.black)),
+            title: Text(
+              _titles[_currentIndex],
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                color: Colors.black,
+              ),
+            ),
             backgroundColor: Colors.white,
             elevation: 0,
             iconTheme: const IconThemeData(color: Colors.black),
             centerTitle: true,
           ),
-          body: RefreshIndicator(
-            onRefresh: () => _handleRefresh(context, uid),
-            child: SingleChildScrollView(
-              physics: const AlwaysScrollableScrollPhysics(
-                  parent: BouncingScrollPhysics()),
-              padding:
-                  const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  // 1. ENTÊTE
-                  EnteteProfilWidget(
-                    nom: userData.nom,
-                    prenom: userData.prenom,
-                    genre: userData.genre,
-                    imageUrl: userData.imageUrl,
-                    isVerified: userData.isVerified,
-                    typeEspace: "Bailleur",
-                  ),
-
-                  // 2. WALLET
-                  const WalletStatusCard(),
-                  const SizedBox(height: 12),
-
-                  // NOUVEAU : CARROUSEL MARKETING (masqué s'il n'y a aucune campagne active)
-                  const MarketingCampaignCarousel(
-                    audience: CampaignAudience.bailleur,
-                    height: 142,
-                  ),
-                  const SizedBox(height: 14),
-
-                  // 3. COMMANDES SERVICES
-                  MesCommandesServicesWidget(userId: uid),
-
-                  const SizedBox(height: 25),
-
-                  // 4. BOUTONS D'ACTION PRINCIPAUX
-                  _buildMainLargeButtons(context),
-
-                  const SizedBox(height: 25),
-
-                  // 5. GRILLE D'ACTIONS SECONDAIRES
-                  _buildActionGrid(context),
-
-                  const SizedBox(height: 30),
-
-                  // 6. SERVICES MAINTENANCE
-                  const Padding(
-                    padding: EdgeInsets.only(left: 4.0, bottom: 8.0),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text("Services de maintenance",
-                            style: TextStyle(
-                                fontSize: 18, fontWeight: FontWeight.bold)),
-                        Text("Préparez vos maisons pour les futurs locataires",
-                            style: TextStyle(color: Colors.grey, fontSize: 13)),
-                      ],
-                    ),
-                  ),
-                  const ServicesCarouselWidget(provenance: 'PROFIL_BAILLEUR'),
-
-                  const SizedBox(height: 30),
-
-                  // 7. ACTIVITÉS RÉCENTES
-                  ActivitesRecentesBailleurWidget(bailleurId: uid),
-
-                  const SizedBox(height: 50),
-                ],
+          body: PageView(
+            controller: _pageController,
+            onPageChanged: (index) => setState(() => _currentIndex = index),
+            children: [
+              _AccueilBailleurTab(
+                uid: uid,
+                userData: userData,
+                onRefresh: () => _refreshProfileAndWallet(uid),
               ),
-            ),
+              _MonEspaceBailleurTab(
+                onRefresh: () => _refreshWalletOnly(uid),
+              ),
+              _ServicesBailleurTab(
+                uid: uid,
+                onRefresh: () => _refreshProfileAndWallet(uid),
+              ),
+              _OpportunitesBailleurTab(
+                onRefresh: () => _refreshProfileAndWallet(uid),
+              ),
+            ],
+          ),
+          bottomNavigationBar: NavigationBar(
+            selectedIndex: _currentIndex,
+            onDestinationSelected: _onSelectTab,
+            backgroundColor: Colors.white,
+            destinations: const [
+              NavigationDestination(
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home_rounded),
+                label: 'Accueil',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.apartment_outlined),
+                selectedIcon: Icon(Icons.apartment_rounded),
+                label: 'Mon espace',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.miscellaneous_services_outlined),
+                selectedIcon: Icon(Icons.miscellaneous_services),
+                label: 'Services',
+              ),
+              NavigationDestination(
+                icon: Icon(Icons.card_giftcard_outlined),
+                selectedIcon: Icon(Icons.card_giftcard_rounded),
+                label: 'Opportunités',
+              ),
+            ],
           ),
         );
       },
     );
   }
+}
 
-  // --- UI HELPERS ---
+// ============================================================================
+// PAGE 1 : ACCUEIL
+// ============================================================================
+class _AccueilBailleurTab extends StatefulWidget {
+  final String uid;
+  final UserModel userData;
+  final Future<void> Function() onRefresh;
+
+  const _AccueilBailleurTab({
+    required this.uid,
+    required this.userData,
+    required this.onRefresh,
+  });
+
+  @override
+  State<_AccueilBailleurTab> createState() => _AccueilBailleurTabState();
+}
+
+class _AccueilBailleurTabState extends State<_AccueilBailleurTab>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+
+    return RefreshIndicator(
+      onRefresh: widget.onRefresh,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 10),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            EnteteProfilWidget(
+              nom: widget.userData.nom,
+              prenom: widget.userData.prenom,
+              genre: widget.userData.genre,
+              imageUrl: widget.userData.imageUrl,
+              isVerified: widget.userData.isVerified,
+              typeEspace: "Bailleur",
+            ),
+            const WalletStatusCard(),
+            const SizedBox(height: 12),
+            const MarketingCampaignCarousel(
+              audience: CampaignAudience.bailleur,
+              height: 142,
+            ),
+            const SizedBox(height: 20),
+            _buildMainLargeButtons(context),
+            const SizedBox(height: 24),
+            ActivitesRecentesBailleurWidget(bailleurId: widget.uid),
+            const SizedBox(height: 40),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _buildMainLargeButtons(BuildContext context) {
     return Column(
@@ -172,8 +242,8 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
           isPrimary: true,
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute(
-                builder: (context) =>
-                    const FormulaireDeMiseEnPublicationPage()),
+              builder: (context) => const FormulaireDeMiseEnPublicationPage(),
+            ),
           ),
         ),
         const SizedBox(height: 12),
@@ -184,18 +254,21 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
           isPrimary: false,
           onTap: () => Navigator.of(context).push(
             MaterialPageRoute(
-                builder: (context) => const MaisonsPublieesPage()),
+              builder: (context) => const MaisonsPublieesPage(),
+            ),
           ),
         ),
       ],
     );
   }
 
-  Widget _buildFullWidthButton(BuildContext context,
-      {required String label,
-      required IconData icon,
-      required bool isPrimary,
-      required VoidCallback onTap}) {
+  Widget _buildFullWidthButton(
+    BuildContext context, {
+    required String label,
+    required IconData icon,
+    required bool isPrimary,
+    required VoidCallback onTap,
+  }) {
     final theme = Theme.of(context);
     return SizedBox(
       width: double.infinity,
@@ -204,138 +277,291 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
           ? ElevatedButton.icon(
               onPressed: onTap,
               icon: Icon(icon),
-              label: Text(label,
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold)),
+              label: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
               style: ElevatedButton.styleFrom(
                 backgroundColor: theme.colorScheme.primary,
                 foregroundColor: Colors.white,
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
+                  borderRadius: BorderRadius.circular(12),
+                ),
                 elevation: 2,
               ),
             )
           : OutlinedButton.icon(
               onPressed: onTap,
               icon: Icon(icon),
-              label: Text(label,
-                  style: const TextStyle(
-                      fontSize: 16, fontWeight: FontWeight.bold)),
+              label: Text(
+                label,
+                style: const TextStyle(
+                  fontSize: 16,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
               style: OutlinedButton.styleFrom(
                 side: BorderSide(color: theme.colorScheme.primary, width: 1.5),
                 shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
     );
   }
+}
 
-  Widget _buildActionGrid(BuildContext context) {
+// ============================================================================
+// PAGE 2 : MON ESPACE
+// ============================================================================
+class _MonEspaceBailleurTab extends StatefulWidget {
+  final Future<void> Function() onRefresh;
+
+  const _MonEspaceBailleurTab({required this.onRefresh});
+
+  @override
+  State<_MonEspaceBailleurTab> createState() => _MonEspaceBailleurTabState();
+}
+
+class _MonEspaceBailleurTabState extends State<_MonEspaceBailleurTab>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+
+    return RefreshIndicator(
+      onRefresh: widget.onRefresh,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: _ActionTile(
+                    title: "Mes Propriétés",
+                    icon: Icons.house_siding_rounded,
+                    color: Colors.blue,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (context) => const GestionProprietesPage(),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _ActionTile(
+                    title: "Suivi Rapports",
+                    icon: Icons.assignment_outlined,
+                    color: Colors.orange,
+                    badgeCount: 0,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (context) => const SuiviLocationsBailleurPage(),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: _ActionTile(
+                    title: "Mes Locataires",
+                    icon: Icons.people_alt_rounded,
+                    color: Colors.indigo,
+                    onTap: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (context) => const MesLocatairesPage(),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                const Expanded(child: SizedBox()),
+              ],
+            ),
+            const SizedBox(height: 40),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// PAGE 3 : SERVICES
+// ============================================================================
+class _ServicesBailleurTab extends StatefulWidget {
+  final String uid;
+  final Future<void> Function() onRefresh;
+
+  const _ServicesBailleurTab({
+    required this.uid,
+    required this.onRefresh,
+  });
+
+  @override
+  State<_ServicesBailleurTab> createState() => _ServicesBailleurTabState();
+}
+
+class _ServicesBailleurTabState extends State<_ServicesBailleurTab>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+
+    return RefreshIndicator(
+      onRefresh: widget.onRefresh,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            MesCommandesServicesWidget(userId: widget.uid),
+            const SizedBox(height: 24),
+            const Text(
+              "Services de maintenance",
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
+            const SizedBox(height: 4),
+            const Text(
+              "Préparez vos maisons pour les futurs locataires",
+              style: TextStyle(color: Colors.grey, fontSize: 13),
+            ),
+            const SizedBox(height: 12),
+            const ServicesCarouselWidget(provenance: 'PROFIL_BAILLEUR'),
+            const SizedBox(height: 40),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ============================================================================
+// PAGE 4 : OPPORTUNITÉS
+// ============================================================================
+class _OpportunitesBailleurTab extends StatefulWidget {
+  final Future<void> Function() onRefresh;
+
+  const _OpportunitesBailleurTab({required this.onRefresh});
+
+  @override
+  State<_OpportunitesBailleurTab> createState() =>
+      _OpportunitesBailleurTabState();
+}
+
+class _OpportunitesBailleurTabState extends State<_OpportunitesBailleurTab>
+    with AutomaticKeepAliveClientMixin {
+  @override
+  bool get wantKeepAlive => true;
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
     final config = context.watch<ConfigService>();
     final double rewardRate = config.referralReferrerRate;
+    final String formattedRate = rewardRate.toStringAsFixed(
+      rewardRate.truncateToDouble() == rewardRate ? 0 : 1,
+    );
 
-    return Column(
-      children: [
-        Row(
+    return RefreshIndicator(
+      onRefresh: widget.onRefresh,
+      child: SingleChildScrollView(
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 20.0, vertical: 14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Expanded(
-              child: _buildSmallCard(
-                context,
-                title: "Mes Propriétés",
-                icon: Icons.house_siding_rounded,
-                color: Colors.blue,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                      builder: (context) => const GestionProprietesPage()),
+            Row(
+              children: [
+                Expanded(
+                  child: _ActionTile(
+                    title: "Parrainage ($formattedRate%)",
+                    icon: Icons.card_giftcard_rounded,
+                    color: Colors.purple,
+                    onTap: () {
+                      showDialog(
+                        context: context,
+                        builder: (context) => Dialog(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(20),
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 400),
+                            child: const CardParrainage(),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _buildSmallCard(
-                context,
-                title: "Suivi Rapports",
-                icon: Icons.assignment_outlined,
-                color: Colors.orange,
-                badgeCount: 0,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                      builder: (context) => const SuiviLocationsBailleurPage()),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: _ActionTile(
+                    title: "Partenariat",
+                    icon: Icons.handshake_rounded,
+                    color: Colors.teal,
+                    onTap: () {
+                      showModalBottomSheet(
+                        context: context,
+                        isScrollControlled: true,
+                        backgroundColor: Colors.transparent,
+                        builder: (context) => const EspacePartenaireWidget(),
+                      );
+                    },
+                  ),
                 ),
-              ),
+              ],
             ),
+            const SizedBox(height: 40),
           ],
         ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: _buildSmallCard(
-                context,
-                title: "Mes Locataires",
-                icon: Icons.people_alt_rounded,
-                color: Colors.indigo,
-                onTap: () => Navigator.of(context).push(
-                  MaterialPageRoute(
-                      builder: (context) => const MesLocatairesPage()),
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: _buildSmallCard(
-                context,
-                title:
-                    "Gagner ${rewardRate.toStringAsFixed(rewardRate.truncateToDouble() == rewardRate ? 0 : 1)}%",
-                icon: Icons.card_giftcard_rounded,
-                color: Colors.purple,
-                onTap: () {
-                  showDialog(
-                    context: context,
-                    builder: (context) => Dialog(
-                      shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(20)),
-                      child: const CardParrainage(),
-                    ),
-                  );
-                },
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: _buildSmallCard(
-                context,
-                title: "Partenariat",
-                icon: Icons.handshake_rounded,
-                color: Colors.teal,
-                onTap: () {
-                  showModalBottomSheet(
-                    context: context,
-                    isScrollControlled: true,
-                    backgroundColor: Colors.transparent,
-                    builder: (context) => const EspacePartenaireWidget(),
-                  );
-                },
-              ),
-            ),
-            const SizedBox(width: 12),
-            const Expanded(child: SizedBox()),
-          ],
-        ),
-      ],
+      ),
     );
   }
+}
 
-  Widget _buildSmallCard(BuildContext context,
-      {required String title,
-      required IconData icon,
-      required Color color,
-      int badgeCount = 0,
-      required VoidCallback onTap}) {
+class _ActionTile extends StatelessWidget {
+  final String title;
+  final IconData icon;
+  final Color color;
+  final int badgeCount;
+  final VoidCallback onTap;
+
+  const _ActionTile({
+    required this.title,
+    required this.icon,
+    required this.color,
+    this.badgeCount = 0,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return InkWell(
       onTap: onTap,
       borderRadius: BorderRadius.circular(20),
@@ -346,9 +572,10 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
           borderRadius: BorderRadius.circular(20),
           boxShadow: [
             BoxShadow(
-                color: Colors.black.withOpacity(0.03),
-                blurRadius: 10,
-                offset: const Offset(0, 4))
+              color: Colors.black.withOpacity(0.03),
+              blurRadius: 10,
+              offset: const Offset(0, 4),
+            ),
           ],
           border: Border.all(color: Colors.grey.shade100),
         ),
@@ -360,9 +587,11 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
               child: Icon(icon, size: 28, color: color),
             ),
             const SizedBox(height: 8),
-            Text(title,
-                style:
-                    const TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
+            Text(
+              title,
+              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600),
+              textAlign: TextAlign.center,
+            ),
           ],
         ),
       ),

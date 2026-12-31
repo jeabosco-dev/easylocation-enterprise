@@ -9,6 +9,7 @@ import 'package:easylocation_mvp/widgets/admin/category_editor_widget.dart';
 import 'package:easylocation_mvp/widgets/admin/wallet_limit_settings_widget.dart';
 import 'package:easylocation_mvp/widgets/admin/app_update_settings_widget.dart';
 import 'package:easylocation_mvp/widgets/admin/advance_bailleur_settings_widget.dart';
+import 'package:easylocation_mvp/widgets/admin/admin_guarantee_bailleur_section_widget.dart';
 
 class AdminSettingsPage extends StatefulWidget {
   const AdminSettingsPage({super.key});
@@ -33,6 +34,10 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
   // 2. Taux & Frais
   final TextEditingController _tauxUsdController = TextEditingController();
   final TextEditingController _refundFeeController = TextEditingController();
+
+  // Garantie délai bailleur (chargée depuis settings/app_config)
+  Map<String, dynamic>? _guaranteeBailleurConfig;
+  int? _guaranteeBailleurDaysFallback;
 
   // 3. ✅ MARKETING (Bienvenue, Parrainage & Fidélité)
   bool _isWelcomeBonusActive = false;
@@ -61,7 +66,7 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
   Map<String, TextEditingController> paymentNameControllers = {};
 
   // 5. Services Upsell
-  List<Map<String, dynamic>> upsellServiceControllers = [];
+ List<Map<String, dynamic>> upsellServiceControllers = [];
 
   bool _isLoading = true;
 
@@ -81,6 +86,14 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
           _tauxUsdController.text = data['taux_usd_cdf']?.toString() ?? "2500";
           _refundFeeController.text =
               data['refund_service_fee']?.toString() ?? "5.0";
+
+          // ✅ Chargement Garantie délai bailleur
+          final rawGuarantee = data['guarantee_bailleur_config'];
+          _guaranteeBailleurConfig = rawGuarantee is Map
+              ? Map<String, dynamic>.from(rawGuarantee)
+              : null;
+          _guaranteeBailleurDaysFallback =
+              (data['guarantee_bailleur_days'] as num?)?.toInt();
 
           // ✅ Chargement Bonus de Bienvenue
           if (data['welcome_bonus'] != null) {
@@ -144,9 +157,9 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
 
           if (data['upsell_services'] != null) {
             List<Map<String, dynamic>> services =
-    (data['upsell_services'] as List<dynamic>? ?? [])
-        .map((e) => Map<String, dynamic>.from(e as Map))
-        .toList();
+                (data['upsell_services'] as List<dynamic>? ?? [])
+                    .map((e) => Map<String, dynamic>.from(e as Map))
+                    .toList();
 
             upsellServiceControllers = services.map((s) {
               return {
@@ -195,7 +208,6 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
       });
 
       List<Map<String, dynamic>> updatedUpsell =
-      
           upsellServiceControllers.map((s) {
         return {
           'id': s['id'],
@@ -490,6 +502,12 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
           ),
           const SizedBox(height: 24),
           const AdvanceBailleurSettingsWidget(),
+          const SizedBox(height: 24),
+          AdminGuaranteeBailleurSectionWidget(
+            initialConfig: _guaranteeBailleurConfig,
+            initialDaysFallback: _guaranteeBailleurDaysFallback,
+            onSaved: _loadCurrentSettings,
+          ),
         ],
       ),
     );

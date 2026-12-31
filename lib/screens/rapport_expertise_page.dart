@@ -15,6 +15,7 @@ import '../models/formulaire_publication_model.dart';
 import '../models/property_model.dart';
 import '../widgets/bouton_action_principale_louer.dart';
 import '../widgets/reference_badge_widget.dart';
+import '../widgets/garantie_bailleur_banner_widget.dart';
 import 'details_paiement_page.dart';
 
 class RapportExpertisePage extends StatefulWidget {
@@ -37,6 +38,7 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
   // Initialisé une seule fois depuis ConfigService (backoffice) si nécessaire.
   bool _avanceBailleurActive = false;
   bool _initializedDefaultOption = false;
+  bool _commissionBailleurOfferte = false;
 
   @override
   void initState() {
@@ -87,15 +89,18 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
     required OffrePack offre,
     required bool avanceEffectiveActive,
     required double tauxRemisePct,
+    required bool commissionBailleurOfferte,
   }) {
     final config = Provider.of<ConfigService>(context, listen: false);
     final int moisGarantie = widget.propriete.garantieMinimale ?? 3;
     final double prixLoyer = widget.propriete.price ?? 0.0;
+    final double comBailleurEffectif =
+        commissionBailleurOfferte ? 0.0 : offre.comBailleur;
 
     final calcul = CalculateurExpertise.calculerFacture(
       prixLoyer: prixLoyer,
       comLocataire: offre.comLocataire,
-      comBailleur: offre.comBailleur,
+      comBailleur: comBailleurEffectif,
       soldeBalanceCents: 0,
       soldeBonusCents: 0,
       pointsLoyalty: 0,
@@ -119,7 +124,8 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
       remiseCents: remiseCents,
       partLocNetteCents: partLocNetteCents,
       avanceBailleurCents: avanceBailleurCents,
-      partBailRestanteBailleurCents: calcul.partBailleurDue,
+      partBailRestanteBailleurCents:
+          commissionBailleurOfferte ? 0 : calcul.partBailleurDue,
       totalAReglerIciCents: calcul.totalCommission,
       garantieTotaleCents: calcul.garantieTotale,
       resteAPayerBailleurCents: calcul.resteAPayerBailleur,
@@ -131,8 +137,12 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
     final configService = Provider.of<ConfigService>(context);
     final Map<String, dynamic> tauxConfig = configService.tauxExpertise;
     final String companyName = configService.companyInfo['name'] ?? "EasyLocation";
+    final int delaiGarantie = configService.delaiGarantieBailleurJours > 0
+        ? configService.delaiGarantieBailleurJours
+        : 60;
 
-    final bool optionAvanceDisponible = configService.isAdvanceBailleurEnabled;
+    final bool optionAvanceDisponible =
+        configService.isAdvanceBailleurEnabled && !_commissionBailleurOfferte;
     final bool avanceEffectiveActive =
         optionAvanceDisponible && _avanceBailleurActive;
     final double tauxRemisePct =
@@ -165,6 +175,7 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
       offre: offre,
       avanceEffectiveActive: avanceEffectiveActive,
       tauxRemisePct: tauxRemisePct,
+      commissionBailleurOfferte: _commissionBailleurOfferte,
     );
 
     return Scaffold(
@@ -189,6 +200,7 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
                     context,
                     offre,
                     companyName,
+                    delaiGarantie,
                     resume,
                     optionAvanceDisponible,
                     avanceEffectiveActive,
@@ -277,6 +289,7 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
     BuildContext context,
     OffrePack offre,
     String companyName,
+    int delaiGarantie,
     _ResumeFinancierOptionnel resume,
     bool optionAvanceDisponible,
     bool avanceEffectiveActive,
@@ -295,16 +308,24 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
           "DÉTAILS DE VOTRE RÉSERVATION",
           style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14, letterSpacing: 1.1),
         ),
+        const SizedBox(height: 12),
+        GarantieBailleurBannerWidget(
+          propertyId: widget.propriete.id,
+          onResolved: (isOfferte) {
+            if (_commissionBailleurOfferte != isOfferte && mounted) {
+              setState(() => _commissionBailleurOfferte = isOfferte);
+            }
+          },
+        ),
         if (optionAvanceDisponible) ...[
-          const SizedBox(height: 12),
           _buildSelecteurOptionAvance(
             offre,
             avanceEffectiveActive,
             tauxRemisePct,
             montantRemiseFormate,
           ),
+          const SizedBox(height: 15),
         ],
-        const SizedBox(height: 15),
         Container(
           padding: const EdgeInsets.all(15),
           decoration: BoxDecoration(
@@ -343,7 +364,28 @@ class _RapportExpertisePageState extends State<RapportExpertisePage> {
                 ),
               ),
               const SizedBox(height: 12),
-              if (avanceEffectiveActive) ...[
+              if (_commissionBailleurOfferte) ...[
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  margin: const EdgeInsets.only(top: 5),
+                  decoration: BoxDecoration(
+                    color: Colors.green.shade50,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border.all(color: Colors.green.shade200),
+                  ),
+                  child: Text(
+                    "Nous faisons louer la maison en moins de $delaiGarantie jours. Au-delà de ce délai, nous la faisons louer sans que le bailleur paie de frais de service.",
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.35,
+                      color: Colors.green.shade900,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ] else if (avanceEffectiveActive) ...[
                 _ligneCalcul(
                   "Avance sur Garantie Locative (${offre.comBailleur}%)",
                   "+ ${UIUtils.formatCents(resume.avanceBailleurCents)}\$",

@@ -27,6 +27,14 @@ class ConfigService extends ChangeNotifier {
       ? advanceBailleurDiscountPercent.clamp(0.0, 30.0)
       : 0.0;
 
+  // ✅ VARIABLES GARANTIE DÉLAI BAILLEUR (commission offerte au-delà de N jours)
+  bool isGuaranteeBailleurEnabled = true;
+  int guaranteeBailleurDays = 60;
+
+  /// Délai actif borné (1 à 365 jours) ; 0 si la garantie est désactivée depuis le backoffice.
+  int get delaiGarantieBailleurJours =>
+      isGuaranteeBailleurEnabled ? guaranteeBailleurDays.clamp(1, 365) : 0;
+
   // ✅ VARIABLES STATISTIQUES COMMUNAUTAIRES
   int totalLocataires = 0;
   int totalBailleurs = 0;
@@ -186,6 +194,19 @@ class ConfigService extends ChangeNotifier {
       isAdvanceBailleurEnabled = true;
       advanceBailleurDiscountPercent =
           (data['advance_bailleur_discount_percent'] as num).toDouble();
+    }
+
+    // ✅ Lecture garantie délai bailleur (backoffice)
+    if (data['guarantee_bailleur_config'] != null) {
+      final gbc = Map<String, dynamic>.from(data['guarantee_bailleur_config']);
+      isGuaranteeBailleurEnabled = gbc['enabled'] as bool? ?? true;
+      guaranteeBailleurDays = (gbc['days'] as num?)?.toInt() ??
+          (gbc['delay_days'] as num?)?.toInt() ??
+          60;
+    } else if (data['guarantee_bailleur_days'] != null) {
+      isGuaranteeBailleurEnabled = true;
+      guaranteeBailleurDays =
+          (data['guarantee_bailleur_days'] as num).toInt();
     }
 
     if (data['community_stats'] != null) {
