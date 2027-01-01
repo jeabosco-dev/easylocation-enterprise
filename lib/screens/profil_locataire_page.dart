@@ -20,6 +20,7 @@ import '../widgets/section_recommandations_widget.dart';
 import '../widgets/entete_profil_widget.dart';
 import '../widgets/app_drawer.dart';
 import '../widgets/wallet_status_card.dart';
+import '../widgets/notification_bell_button.dart';
 import '../widgets/card_parrainage.dart';
 import '../widgets/espace_partenaire_widget.dart';
 import '../widgets/marketing_campaign_carousel.dart';
@@ -129,6 +130,9 @@ class _ProfilLocatairePageState extends State<ProfilLocatairePage> {
             elevation: 0,
             iconTheme: const IconThemeData(color: Colors.black),
             centerTitle: true,
+            actions: const [
+              NotificationBellButton(),
+            ],
           ),
           body: PageView(
             controller: _pageController,

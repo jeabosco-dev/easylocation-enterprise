@@ -16,6 +16,7 @@ import '../widgets/app_drawer.dart';
 import '../widgets/entete_profil_widget.dart';
 import '../widgets/activites_recentes_bailleur_widget.dart';
 import '../widgets/wallet_status_card.dart';
+import '../widgets/notification_bell_button.dart';
 import '../providers/user_profile_provider.dart';
 import '../providers/wallet_provider.dart';
 import '../services/config_service.dart';
@@ -115,6 +116,9 @@ class _ProfilBailleurPageState extends State<ProfilBailleurPage> {
             elevation: 0,
             iconTheme: const IconThemeData(color: Colors.black),
             centerTitle: true,
+            actions: const [
+              NotificationBellButton(),
+            ],
           ),
           body: PageView(
             controller: _pageController,
