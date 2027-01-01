@@ -1,6 +1,7 @@
 // lib/widgets/marketing_campaign_carousel.dart
 
 import 'dart:async';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 
@@ -88,6 +89,44 @@ class _MarketingCampaignCarouselState extends State<MarketingCampaignCarousel>
     });
   }
 
+  String _stableCacheKey(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !uri.hasScheme) return url;
+    return '${uri.scheme}://${uri.host}${uri.path}';
+  }
+
+  Widget _buildFallbackBanner(MarketingCampaignModel campaign, {bool isError = false}) {
+    return Container(
+      color: Colors.grey.shade100,
+      padding: const EdgeInsets.all(16),
+      alignment: Alignment.center,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Icon(
+            isError ? Icons.campaign_outlined : Icons.image_outlined,
+            color: Colors.grey.shade500,
+            size: 28,
+          ),
+          if (campaign.title.isNotEmpty) ...[
+            const SizedBox(height: 6),
+            Text(
+              campaign.title,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: Colors.grey.shade700,
+                fontWeight: FontWeight.w600,
+                fontSize: 13,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     return StreamBuilder<QuerySnapshot<Map<String, dynamic>>>(
@@ -98,11 +137,21 @@ class _MarketingCampaignCarouselState extends State<MarketingCampaignCarousel>
         }
 
         final now = MarketingCampaignModel.nowInLubumbashi();
-        final List<MarketingCampaignModel> eligible = snapshot.data!.docs
-            .map(MarketingCampaignModel.fromFirestore)
-            .where((c) => c.isEligibleFor(widget.audience, now: now))
-            .toList()
-          ..sort((a, b) => b.priority.compareTo(a.priority));
+      final List<MarketingCampaignModel> eligible =
+    snapshot.data!.docs
+        .map(
+          (doc) => MarketingCampaignModel.fromFirestore(doc),
+        )
+        .where(
+          (campaign) => campaign.isEligibleFor(
+            widget.audience,
+            now: now,
+          ),
+        )
+        .toList()
+      ..sort(
+        (a, b) => b.priority.compareTo(a.priority),
+      );
 
         if (eligible.isEmpty) {
           _currentCampaigns = const [];
@@ -153,6 +202,7 @@ class _MarketingCampaignCarouselState extends State<MarketingCampaignCarousel>
                   },
                   itemBuilder: (context, index) {
                     final campaign = eligible[index];
+                    final trimmedUrl = campaign.imageUrl.trim();
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 2),
                       child: Container(
@@ -165,57 +215,30 @@ class _MarketingCampaignCarouselState extends State<MarketingCampaignCarousel>
                         child: ClipRRect(
                           borderRadius:
                               BorderRadius.circular(widget.borderRadius),
-                          child: Image.network(
-                            campaign.imageUrl,
-                            fit: BoxFit.cover,
-                            width: double.infinity,
-                            height: double.infinity,
-                            loadingBuilder: (context, child, progress) {
-                              if (progress == null) return child;
-                              return Container(
-                                color: Colors.grey.shade200,
-                                alignment: Alignment.center,
-                                child: const SizedBox(
-                                  width: 22,
-                                  height: 22,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                ),
-                              );
-                            },
-                            errorBuilder: (context, error, stackTrace) {
-                              return Container(
-                                color: Colors.grey.shade100,
-                                padding: const EdgeInsets.all(16),
-                                alignment: Alignment.center,
-                                child: Column(
-                                  mainAxisAlignment: MainAxisAlignment.center,
-                                  children: [
-                                    Icon(
-                                      Icons.campaign_outlined,
-                                      color: Colors.grey.shade500,
-                                      size: 28,
-                                    ),
-                                    if (campaign.title.isNotEmpty) ...[
-                                      const SizedBox(height: 6),
-                                      Text(
-                                        campaign.title,
-                                        maxLines: 2,
-                                        overflow: TextOverflow.ellipsis,
-                                        textAlign: TextAlign.center,
-                                        style: TextStyle(
-                                          color: Colors.grey.shade700,
-                                          fontWeight: FontWeight.w600,
-                                          fontSize: 13,
-                                        ),
+                          child: trimmedUrl.isEmpty
+                              ? _buildFallbackBanner(campaign)
+                              : CachedNetworkImage(
+                                  imageUrl: trimmedUrl,
+                                  cacheKey: _stableCacheKey(trimmedUrl),
+                                  fit: BoxFit.cover,
+                                  width: double.infinity,
+                                  height: double.infinity,
+                                  memCacheWidth: 900,
+                                  maxWidthDiskCache: 1200,
+                                  placeholder: (context, url) => Container(
+                                    color: Colors.grey.shade200,
+                                    alignment: Alignment.center,
+                                    child: const SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
                                       ),
-                                    ],
-                                  ],
+                                    ),
+                                  ),
+                                  errorWidget: (context, url, error) =>
+                                      _buildFallbackBanner(campaign, isError: true),
                                 ),
-                              );
-                            },
-                          ),
                         ),
                       ),
                     );

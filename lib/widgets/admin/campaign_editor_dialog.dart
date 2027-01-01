@@ -7,11 +7,12 @@ import 'package:file_picker/file_picker.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
+import 'package:image/image.dart' as img;
 
 import '../../models/marketing_campaign_model.dart';
 
 class CampaignEditorDialog extends StatefulWidget {
-  final CollectionReference<Map<String, dynamic>> collection;
+  final CollectionReference collection;
   final MarketingCampaignModel? existing;
   final DateTime Function() nowLubumbashi;
   final DateTime Function(DateTime) lubumbashiToUtc;
@@ -29,6 +30,10 @@ class CampaignEditorDialog extends StatefulWidget {
 }
 
 class _CampaignEditorDialogState extends State<CampaignEditorDialog> {
+  static const int _maxWidthPx = 1600;
+  static const int _skipCompressBelowBytes = 450 * 1024;
+  static const int _maxUploadBytes = 1500 * 1024;
+
   late final TextEditingController _nameCtrl;
   late final TextEditingController _titleCtrl;
   late final TextEditingController _descCtrl;
@@ -98,6 +103,36 @@ class _CampaignEditorDialogState extends State<CampaignEditorDialog> {
     }
   }
 
+  Future<({Uint8List bytes, String ext})> _compressForUpload(
+    Uint8List rawBytes,
+    String ext,
+  ) async {
+    final normalized = _normalizeExt(ext);
+    if (normalized == 'gif' || rawBytes.length <= _skipCompressBelowBytes) {
+      return (bytes: rawBytes, ext: normalized);
+    }
+
+    final decoded = img.decodeImage(rawBytes);
+    if (decoded == null) {
+      return (bytes: rawBytes, ext: normalized);
+    }
+
+    final resized = decoded.width > _maxWidthPx
+        ? img.copyResize(decoded, width: _maxWidthPx)
+        : decoded;
+
+    final hasAlpha = resized.hasAlpha;
+    final encoded = hasAlpha
+        ? Uint8List.fromList(img.encodePng(resized, level: 6))
+        : Uint8List.fromList(img.encodeJpg(resized, quality: 80));
+
+    final outputExt = hasAlpha ? 'png' : 'jpg';
+    if (encoded.length >= rawBytes.length) {
+      return (bytes: rawBytes, ext: normalized);
+    }
+    return (bytes: encoded, ext: outputExt);
+  }
+
   Future<void> _pickImage() async {
     final result = await FilePicker.platform.pickFiles(
       type: FileType.image,
@@ -154,13 +189,20 @@ class _CampaignEditorDialogState extends State<CampaignEditorDialog> {
           throw Exception('Aucun utilisateur Firebase Auth connecté.');
         }
 
-        final safeExt = _normalizeExt(_pickedExt);
+        final compressed = await _compressForUpload(_pickedBytes!, _pickedExt);
+        if (compressed.bytes.length > _maxUploadBytes) {
+          throw Exception(
+            'Image trop lourde (${(compressed.bytes.length / 1024).toStringAsFixed(0)} Ko). Max 1,5 Mo.',
+          );
+        }
+
+        final safeExt = _normalizeExt(compressed.ext);
         final storageRef = FirebaseStorage.instance.ref().child(
               'marketing_campaigns/${docRef.id}_${DateTime.now().millisecondsSinceEpoch}.$safeExt',
             );
 
         await storageRef.putData(
-          _pickedBytes!,
+          compressed.bytes,
           SettableMetadata(contentType: _mimeTypeFromExt(safeExt)),
         );
         finalImageUrl = await storageRef.getDownloadURL();

@@ -18,11 +18,38 @@ class SectionImagesPropriete extends StatefulWidget {
 class _SectionImagesProprieteState extends State<SectionImagesPropriete> {
   int _currentImageIndex = 0;
   final PageController _pageController = PageController();
+  final Set<String> _precachedKeys = {};
 
   @override
   void dispose() {
     _pageController.dispose();
     super.dispose();
+  }
+
+  /// Clé de cache stable : retire le query string (ex. token Firebase Storage)
+  /// pour éviter de re-télécharger la même photo si le token change.
+  String _stableCacheKey(String url) {
+    final uri = Uri.tryParse(url);
+    if (uri == null || !uri.hasScheme) return url;
+    return '${uri.scheme}://${uri.host}${uri.path}';
+  }
+
+  void _precacheNeighbors(BuildContext context, List<String> urls, int index) {
+    final candidates = <int>[index + 1, index - 1];
+    for (final i in candidates) {
+      if (i < 0 || i >= urls.length) continue;
+      final url = urls[i];
+      final key = _stableCacheKey(url);
+      if (_precachedKeys.contains(key)) continue;
+      _precachedKeys.add(key);
+
+      final provider = ResizeImage.resizeIfNeeded(
+        900,
+        null,
+        CachedNetworkImageProvider(url, cacheKey: key),
+      );
+      precacheImage(provider, context).catchError((_) {});
+    }
   }
 
   String _getImageLabel(String url) {
@@ -32,21 +59,31 @@ class _SectionImagesProprieteState extends State<SectionImagesPropriete> {
       if (p.chambresImageUrls.length == 1) return "Chambre";
       return "Chambre ${p.chambresImageUrls.indexOf(url) + 1}";
     }
-    if (p.specificImageUrls.isNotEmpty && p.specificImageUrls.containsValue(url)) {
+    if (p.specificImageUrls.isNotEmpty &&
+        p.specificImageUrls.containsValue(url)) {
       try {
         String key = p.specificImageUrls.entries
             .firstWhere((entry) => entry.value == url)
             .key;
         switch (key) {
-          case 'salonImage': return "Salon";
-          case 'cuisineImage': return "Cuisine";
-          case 'toiletteParentaleImage': return "Toilette Parentale";
-          case 'toiletteInterneCommuneImage': return "Toilette Interne Commune";
-          case 'toiletteExterneImage': return "Toilette Externe";
-          case 'garageImage': return "Garage";
-          case 'depotImage': return "Dépôt";
-          case 'courRecreationImage': return "Cour de récréation";
-          default: return "Aperçu";
+          case 'salonImage':
+            return "Salon";
+          case 'cuisineImage':
+            return "Cuisine";
+          case 'toiletteParentaleImage':
+            return "Toilette Parentale";
+          case 'toiletteInterneCommuneImage':
+            return "Toilette Interne Commune";
+          case 'toiletteExterneImage':
+            return "Toilette Externe";
+          case 'garageImage':
+            return "Garage";
+          case 'depotImage':
+            return "Dépôt";
+          case 'courRecreationImage':
+            return "Cour de récréation";
+          default:
+            return "Aperçu";
         }
       } catch (e) {
         return "Aperçu";
@@ -62,7 +99,8 @@ class _SectionImagesProprieteState extends State<SectionImagesPropriete> {
     final String companyTel = config.companyInfo['tel'] ?? "";
 
     final List<String> allImages = [
-      if (widget.property.mainImageUrl != null && widget.property.mainImageUrl!.isNotEmpty) 
+      if (widget.property.mainImageUrl != null &&
+          widget.property.mainImageUrl!.isNotEmpty)
         widget.property.mainImageUrl!,
       ...widget.property.imageUrls
     ].where((url) => url.isNotEmpty && url.startsWith('http')).toSet().toList();
@@ -71,6 +109,12 @@ class _SectionImagesProprieteState extends State<SectionImagesPropriete> {
 
     // Sécurisation de l'index pour éviter les exceptions en cas de changement de liste
     final safeIndex = _currentImageIndex.clamp(0, allImages.length - 1);
+
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        _precacheNeighbors(context, allImages, safeIndex);
+      }
+    });
 
     return Column(
       children: [
@@ -85,19 +129,30 @@ class _SectionImagesProprieteState extends State<SectionImagesPropriete> {
                 child: PageView.builder(
                   controller: _pageController,
                   itemCount: allImages.length,
-                  onPageChanged: (index) => setState(() => _currentImageIndex = index),
+                  onPageChanged: (index) {
+                    setState(() => _currentImageIndex = index);
+                    _precacheNeighbors(context, allImages, index);
+                  },
                   itemBuilder: (context, index) {
+                    final url = allImages[index];
+                    final key = _stableCacheKey(url);
                     return Stack(
                       fit: StackFit.expand,
                       children: [
                         CachedNetworkImage(
-                          imageUrl: allImages[index],
+                          imageUrl: url,
+                          cacheKey: key,
                           fit: BoxFit.cover,
+                          memCacheWidth: 900,
+                          maxWidthDiskCache: 1200,
                           placeholder: (context, url) => Container(
                             color: Colors.grey[100],
-                            child: const Center(child: CircularProgressIndicator(strokeWidth: 2)),
+                            child: const Center(
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            ),
                           ),
-                          errorWidget: (context, url, error) => _buildErrorWidget(),
+                          errorWidget: (context, url, error) =>
+                              _buildErrorWidget(),
                         ),
                         _buildWatermark(companyName, companyTel),
                       ],
@@ -112,14 +167,19 @@ class _SectionImagesProprieteState extends State<SectionImagesPropriete> {
               top: 15,
               left: 15,
               child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                padding:
+                    const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
                 decoration: BoxDecoration(
                   color: Colors.black.withOpacity(0.7),
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Text(
                   _getImageLabel(allImages[safeIndex]),
-                  style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ),
@@ -130,7 +190,8 @@ class _SectionImagesProprieteState extends State<SectionImagesPropriete> {
                 top: 15,
                 right: 15,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
                   decoration: BoxDecoration(
                     color: Colors.black45,
                     borderRadius: BorderRadius.circular(12),
@@ -155,7 +216,8 @@ class _SectionImagesProprieteState extends State<SectionImagesPropriete> {
                       height: 6,
                       width: _currentImageIndex == index ? 16 : 6,
                       decoration: BoxDecoration(
-                        color: Colors.white.withOpacity(_currentImageIndex == index ? 1.0 : 0.5),
+                        color: Colors.white
+                            .withOpacity(_currentImageIndex == index ? 1.0 : 0.5),
                         borderRadius: BorderRadius.circular(10),
                       ),
                     );
@@ -164,7 +226,7 @@ class _SectionImagesProprieteState extends State<SectionImagesPropriete> {
               ),
           ],
         ),
-        
+
         // Galerie de miniatures
         if (allImages.length > 1)
           Padding(
@@ -176,9 +238,14 @@ class _SectionImagesProprieteState extends State<SectionImagesPropriete> {
                 itemCount: allImages.length,
                 itemBuilder: (context, index) {
                   bool isSelected = _currentImageIndex == index;
+                  final url = allImages[index];
+                  final key = _stableCacheKey(url);
                   return GestureDetector(
-                    onTap: () => _pageController.animateToPage(index, 
-                        duration: const Duration(milliseconds: 300), curve: Curves.easeOut),
+                    onTap: () => _pageController.animateToPage(
+                      index,
+                      duration: const Duration(milliseconds: 300),
+                      curve: Curves.easeOut,
+                    ),
                     child: AnimatedContainer(
                       duration: const Duration(milliseconds: 200),
                       margin: const EdgeInsets.only(right: 8),
@@ -186,17 +253,22 @@ class _SectionImagesProprieteState extends State<SectionImagesPropriete> {
                       decoration: BoxDecoration(
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
-                          color: isSelected ? Theme.of(context).primaryColor : Colors.transparent,
+                          color: isSelected
+                              ? Theme.of(context).primaryColor
+                              : Colors.transparent,
                           width: 2,
                         ),
                       ),
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(6),
                         child: CachedNetworkImage(
-                          imageUrl: allImages[index],
+                          imageUrl: url,
+                          cacheKey: key,
                           fit: BoxFit.cover,
-                          memCacheWidth: 150, 
-                          errorWidget: (context, url, error) => const Icon(Icons.error, size: 20),
+                          memCacheWidth: 150,
+                          maxWidthDiskCache: 240,
+                          errorWidget: (context, url, error) =>
+                              const Icon(Icons.error, size: 20),
                         ),
                       ),
                     ),
@@ -213,7 +285,10 @@ class _SectionImagesProprieteState extends State<SectionImagesPropriete> {
     return Container(
       height: 250,
       width: double.infinity,
-      decoration: BoxDecoration(color: Colors.grey[200], borderRadius: BorderRadius.circular(12)),
+      decoration: BoxDecoration(
+        color: Colors.grey[200],
+        borderRadius: BorderRadius.circular(12),
+      ),
       child: const Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
@@ -228,7 +303,9 @@ class _SectionImagesProprieteState extends State<SectionImagesPropriete> {
   Widget _buildErrorWidget() {
     return Container(
       color: Colors.grey[300],
-      child: const Center(child: Icon(Icons.broken_image_outlined, color: Colors.grey, size: 40)),
+      child: const Center(
+        child: Icon(Icons.broken_image_outlined, color: Colors.grey, size: 40),
+      ),
     );
   }
 
@@ -243,12 +320,16 @@ class _SectionImagesProprieteState extends State<SectionImagesPropriete> {
               "$name\n$phone",
               textAlign: TextAlign.center,
               style: const TextStyle(
-                color: Colors.white, 
+                color: Colors.white,
                 fontSize: 18,
                 fontWeight: FontWeight.bold,
                 shadows: [
-                   Shadow(blurRadius: 2.0, color: Colors.black26, offset: Offset(1, 1))
-                ]
+                  Shadow(
+                    blurRadius: 2.0,
+                    color: Colors.black26,
+                    offset: Offset(1, 1),
+                  )
+                ],
               ),
             ),
           ),
