@@ -1,15 +1,20 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:cloud_functions/cloud_functions.dart';
 import 'package:sentry_flutter/sentry_flutter.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/wallet_model.dart';
 import '../models/transaction_model.dart';
 import '../utils/phone_utils.dart';
 
 class WalletProvider with ChangeNotifier {
+  static const Duration _initialTimeout = Duration(seconds: 7);
+  static const String _cachePrefix = 'wallet_cache_';
+
   WalletModel? _wallet;
   List<TransactionModel> _transactions = [];
   List<Map<String, dynamic>> _incomingRequests = [];
@@ -19,6 +24,9 @@ class WalletProvider with ChangeNotifier {
   String? _currentUidListening;
 
   bool _isLoading = false;
+  bool _hasError = false;
+  String? _errorMessage;
+  Timer? _initialLoadTimer;
 
   final FirebaseAuth _auth = FirebaseAuth.instance;
 
@@ -30,12 +38,49 @@ class WalletProvider with ChangeNotifier {
   List<TransactionModel> get transactions => _transactions;
   List<Map<String, dynamic>> get incomingRequests => _incomingRequests;
   bool get isLoading => _isLoading;
+  bool get hasError => _hasError;
+  String? get errorMessage => _errorMessage;
 
   double get mainBalance => _wallet?.mainBalance ?? 0.0;
   double get bonusBalance => _wallet?.bonusBalance ?? 0.0;
   double get cashbackBalance => _wallet?.cashbackBalance ?? 0.0;
   double get commissionBalance => _wallet?.commissionBalance ?? 0.0;
   double get totalAvailable => _wallet?.totalAvailable ?? 0.0;
+
+  // =========================
+  // CACHE LOCAL (SHARED PREFERENCES)
+  // =========================
+
+  Future<void> _saveWalletToCache(String userId, Map<String, dynamic> data) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final safeMap = <String, dynamic>{};
+      data.forEach((key, value) {
+        if (value is Timestamp) {
+          safeMap[key] = value.millisecondsSinceEpoch;
+        } else {
+          safeMap[key] = value;
+        }
+      });
+      await prefs.setString('$_cachePrefix$userId', jsonEncode(safeMap));
+    } catch (e) {
+      debugPrint("⚠️ [WALLET CACHE] Erreur sauvegarde cache: $e");
+    }
+  }
+
+  Future<WalletModel?> _loadWalletFromCache(String userId) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString('$_cachePrefix$userId');
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) return null;
+      return WalletModel.fromMap(decoded, userId);
+    } catch (e) {
+      debugPrint("⚠️ [WALLET CACHE] Erreur lecture cache: $e");
+      return null;
+    }
+  }
 
   // =========================
   // WALLET STREAMS (ISOLÉS)
@@ -49,7 +94,7 @@ class WalletProvider with ChangeNotifier {
     }
 
     // Protection contre les doubles appels
-    if (_currentUidListening == userId) {
+    if (_currentUidListening == userId && _walletSub != null) {
       debugPrint(
           "ℹ️ [WALLET] Déjà en train d'écouter l'utilisateur $userId. Aucun changement.");
       return;
@@ -57,10 +102,29 @@ class WalletProvider with ChangeNotifier {
 
     _currentUidListening = userId;
     _isLoading = true;
+    _hasError = false;
+    _errorMessage = null;
     notifyListeners();
 
     _walletSub?.cancel();
     _txSub?.cancel();
+    _initialLoadTimer?.cancel();
+
+    // Restauration immédiate du dernier solde connu en cache
+    unawaited(_restoreCachedWallet(userId));
+
+    // Garde-fou timeout : évite le spinner infini sur connexion instable
+    _initialLoadTimer = Timer(_initialTimeout, () {
+      if (_currentUidListening != userId) return;
+      if (_isLoading) {
+        _isLoading = false;
+        if (_wallet == null) {
+          _hasError = true;
+          _errorMessage = "Délai dépassé lors du chargement du portefeuille.";
+        }
+        notifyListeners();
+      }
+    });
 
     debugPrint("🚀 [WALLET] Démarrage des streams pour : $userId");
 
@@ -69,21 +133,27 @@ class WalletProvider with ChangeNotifier {
         .collection('wallets')
         .doc(userId)
         .snapshots()
-        .listen((doc) {
-      if (doc.exists) {
-        _wallet = WalletModel.fromMap(
-          doc.data() as Map<String, dynamic>,
-          doc.id,
-        );
+        .listen(
+      (doc) {
+        _initialLoadTimer?.cancel();
+        _hasError = false;
+        _errorMessage = null;
 
-        final phone = _wallet?.phoneNumber;
-        if (phone != null && phone.isNotEmpty) {
-          listenToIncomingRequests(normalizePhoneNumber(phone));
+        if (doc.exists && doc.data() != null) {
+          final data = doc.data()!;
+          _wallet = WalletModel.fromMap(data, doc.id);
+          unawaited(_saveWalletToCache(userId, data));
+
+          final phone = _wallet?.phoneNumber;
+          if (phone != null && phone.isNotEmpty) {
+            listenToIncomingRequests(normalizePhoneNumber(phone));
+          }
         }
-      }
-      _isLoading = false;
-      notifyListeners();
-    }, onError: (e, stack) => _handleStreamError(e, stack, "wallets", userId));
+        _isLoading = false;
+        notifyListeners();
+      },
+      onError: (e, stack) => _handleStreamError(e, stack, "wallets", userId),
+    );
 
     // 3. Stream Transactions
     _txSub = FirebaseFirestore.instance
@@ -91,14 +161,24 @@ class WalletProvider with ChangeNotifier {
         .where('participants', arrayContains: userId)
         .orderBy('date', descending: true)
         .snapshots()
-        .listen((snapshot) {
-      _transactions = snapshot.docs
-          .map((doc) => TransactionModel.fromMap(doc.data(), doc.id))
-          .toList();
+        .listen(
+      (snapshot) {
+        _transactions = snapshot.docs
+            .map((doc) => TransactionModel.fromMap(doc.data(), doc.id))
+            .toList();
+        notifyListeners();
+      },
+      onError: (e, stack) =>
+          _handleStreamError(e, stack, "transactions", userId),
+    );
+  }
+
+  Future<void> _restoreCachedWallet(String userId) async {
+    final cached = await _loadWalletFromCache(userId);
+    if (cached != null && _currentUidListening == userId && _wallet == null) {
+      _wallet = cached;
       notifyListeners();
-    },
-        onError: (e, stack) =>
-            _handleStreamError(e, stack, "transactions", userId));
+    }
   }
 
   void listenToIncomingRequests(String userPhone) {
@@ -142,11 +222,16 @@ class WalletProvider with ChangeNotifier {
 
   /// Méthode pour nettoyer le Wallet à la déconnexion
   void clearWallet() {
+    _initialLoadTimer?.cancel();
+    _initialLoadTimer = null;
     _wallet = null;
     _transactions = [];
     _incomingRequests = [];
     _lastListeningPhone = null;
-    _currentUidListening = null; // Reset de l'UID mémorisé
+    _currentUidListening = null;
+    _hasError = false;
+    _errorMessage = null;
+    _isLoading = false;
     _walletSub?.cancel();
     _txSub?.cancel();
     _requestSub?.cancel();
@@ -164,6 +249,14 @@ class WalletProvider with ChangeNotifier {
   ) async {
     final user = _auth.currentUser;
     final currentUid = user?.uid;
+
+    if (collection == 'wallets') {
+      _initialLoadTimer?.cancel();
+      _isLoading = false;
+      _hasError = true;
+      _errorMessage = "Erreur de synchronisation du portefeuille.";
+      notifyListeners();
+    }
 
     debugPrint("""
 🚨 ERREUR FIRESTORE DETECTÉE
@@ -197,6 +290,7 @@ Error      : $e
 
   @override
   void dispose() {
+    _initialLoadTimer?.cancel();
     _walletSub?.cancel();
     _txSub?.cancel();
     _requestSub?.cancel();
@@ -375,6 +469,8 @@ Error      : $e
   Future<void> refreshAll(String userId) async {
     _currentUidListening = null;
     _lastListeningPhone = null;
+    _walletSub?.cancel();
+    _walletSub = null;
     listenToWallet(userId);
   }
 }
