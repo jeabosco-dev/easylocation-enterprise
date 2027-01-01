@@ -49,6 +49,16 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isPartnerOwner(partnerId) {
+      return isSignedIn() && (
+        request.auth.uid == partnerId ||
+        (
+          exists(/databases/$(database)/documents/partenaires/$(partnerId)) &&
+          get(/databases/$(database)/documents/partenaires/$(partnerId)).data.linked_uid == request.auth.uid
+        )
+      );
+    }
+
     // ==========================================
     // --- RÈGLES PAR COLLECTION ---
     // ==========================================
@@ -58,9 +68,13 @@ service cloud.firestore {
       allow create, update, delete: if isSuperAdmin();
 
       match /filleuls/{filleulId} {
-        allow read: if isSignedIn() && (isUser(filleulId) || isStaff());
-        allow create: if isSignedIn() && isUser(filleulId);
-        allow update, delete: if isSuperAdmin() || isStaff();
+        allow read: if isSignedIn() && (
+          isUser(filleulId) ||
+          isPartnerOwner(partnerId) ||
+          isStaff()
+        );
+        // Écriture réservée au backend (Cloud Functions) / staff
+        allow create, update, delete: if isSuperAdmin() || isStaff();
       }
     }
 
@@ -108,9 +122,15 @@ service cloud.firestore {
       allow update: if isSuperAdmin() || 
                     (isInDepartment('DIRECTION GÉNÉRALE') || isInDepartment('RH')) ||
                     (isUser(userId) && (
-                      !request.resource.data.diff(resource.data).affectedKeys().hasAny(['role', 'direction', 'roles', 'isBlocked', 'statut', 'staffStatus']) 
+                      !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                        'role', 'direction', 'roles', 'isBlocked', 'statut', 'staffStatus',
+                        'referrerId', 'referral'
+                      ]) 
                       ||
-                      (request.resource.data.activeRole in ['locataire', 'bailleur', 'AGENT', 'SUPER_ADMIN', 'OPERATIONS', 'FINANCE', 'LOGISTIQUE', 'agent', 'super_admin'])
+                      (
+                        request.resource.data.activeRole in ['locataire', 'bailleur', 'AGENT', 'SUPER_ADMIN', 'OPERATIONS', 'FINANCE', 'LOGISTIQUE', 'agent', 'super_admin'] &&
+                        !request.resource.data.diff(resource.data).affectedKeys().hasAny(['referrerId', 'referral'])
+                      )
                     ));
       allow delete: if isSuperAdmin();
 
@@ -238,10 +258,13 @@ service cloud.firestore {
 
     match /wallets/{userId} {
       allow read: if isUser(userId) || isSuperAdmin() || isInDepartment('FINANCE') || isInDepartment('OPERATIONS');
-      // Création initiale uniquement par le propriétaire à l'inscription (solde à 0, pas de modification client ensuite)
+      // Création initiale uniquement par le propriétaire à l'inscription (soldes à 0, pas de modification client ensuite)
       allow create: if isUser(userId)
         && request.resource.data.userId == userId
-        && request.resource.data.balance == 0;
+        && request.resource.data.balance == 0
+        && (!('bonusBalance' in request.resource.data) || request.resource.data.bonusBalance == 0)
+        && (!('cashback_balance' in request.resource.data) || request.resource.data.cashback_balance == 0)
+        && (!('commission_balance' in request.resource.data) || request.resource.data.commission_balance == 0);
       allow update, delete: if false;
     }
 

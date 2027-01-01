@@ -11,9 +11,9 @@ const region = 'europe-west1';
  * Initialise le Wallet et offre les crédits de bienvenue
  * avec montant, statut et durée configurables depuis le Backoffice (settings/app_config).
  */
-exports.onUserCreatedInitializeWallet = onDocumentCreated({ 
-    document: 'utilisateurs/{userId}', 
-    region: region 
+exports.onUserCreatedInitializeWallet = onDocumentCreated({
+    document: 'utilisateurs/{userId}',
+    region: region
 }, async (event) => {
     const db = getDb();
     const userId = event.params.userId;
@@ -23,7 +23,7 @@ exports.onUserCreatedInitializeWallet = onDocumentCreated({
     const role = userData.role || 'locataire';
     const isLocataire = role === 'locataire';
 
-    // 🔄 1. Lecture dynamique de la configuration depuis Firestore
+    // 1. Lecture dynamique de la configuration depuis Firestore
     let bonusAmount = 0;
     let bonusDurationDays = 0;
     let isBonusActive = false;
@@ -32,9 +32,9 @@ exports.onUserCreatedInitializeWallet = onDocumentCreated({
         const configDoc = await db.collection('settings').doc('app_config').get();
         if (configDoc.exists) {
             const configData = configDoc.data();
-            const wb = configData.welcome_bonus || {};
-            bonusAmount = Number(wb.amount || 0);
-            bonusDurationDays = Number(wb.duration_days || 0);
+            const wb = configData.welcome_bonus || configData.welcome_bonus_config || {};
+            bonusAmount = Number(wb.amount ?? 0);
+            bonusDurationDays = Number(wb.duration_days ?? 0);
             isBonusActive = wb.status === 'active' || wb.is_active === true;
         }
     } catch (configErr) {
@@ -45,12 +45,12 @@ exports.onUserCreatedInitializeWallet = onDocumentCreated({
     }
 
     // Le bonus n'est appliqué que si le bonus est actif dans le Backoffice ET qu'il s'agit d'un locataire
-    const MONTANT_BIENVENUE = (isLocataire && isBonusActive) ? bonusAmount : 0; 
+    const MONTANT_BIENVENUE = (isLocataire && isBonusActive) ? bonusAmount : 0;
 
     try {
         await db.runTransaction(async (transaction) => {
             const walletDoc = await transaction.get(walletRef);
-            
+
             if (!walletDoc.exists) {
                 let expiryTimestamp = null;
 
@@ -62,7 +62,7 @@ exports.onUserCreatedInitializeWallet = onDocumentCreated({
 
                 transaction.set(walletRef, {
                     userId: userId,
-                    phoneNumber: userData.telephone || "", 
+                    phoneNumber: userData.telephone || "",
                     userName: userData.nom || "Utilisateur",
                     balance: 0.0,
                     bonusBalance: MONTANT_BIENVENUE,
@@ -71,7 +71,7 @@ exports.onUserCreatedInitializeWallet = onDocumentCreated({
                     commission_balance: 0.0,
                     pendingRefund: 0.0,
                     currency: "USD",
-                    lastUpdate: getFieldValue().serverTimestamp(),
+                    last_update: getFieldValue().serverTimestamp(),
                     status: "active",
                     welcomeBonusApplied: isLocataire && isBonusActive && MONTANT_BIENVENUE > 0,
                     accountType: role
@@ -112,12 +112,12 @@ exports.onUserCreatedInitializeWallet = onDocumentCreated({
 
 // --- 2. GESTION DES RÔLES (CUSTOM CLAIMS) ---
 
-exports.onUserRoleUpdated = onDocumentWritten({ 
-    document: 'utilisateurs/{userId}', 
-    region: region 
+exports.onUserRoleUpdated = onDocumentWritten({
+    document: 'utilisateurs/{userId}',
+    region: region
 }, async (event) => {
     const auth = getAuth();
-    const data = event.data.after.data();
+    const data = event.data.after?.data();
     if (!data?.uid) return null;
 
     let role = data.role || (data.isProprietaire === true ? 'bailleur' : 'locataire');
@@ -125,14 +125,14 @@ exports.onUserRoleUpdated = onDocumentWritten({
     try {
         const user = await auth.getUser(data.uid);
         if (user.customClaims?.role !== role) {
-            await auth.setCustomUserClaims(data.uid, { 
-                ...user.customClaims, 
-                role: role 
+            await auth.setCustomUserClaims(data.uid, {
+                ...user.customClaims,
+                role: role
             });
             console.log(`🔑 Rôle mis à jour (${role}) pour l'utilisateur : ${data.uid}`);
         }
-    } catch (e) { 
-        console.error("❌ Erreur lors de la mise à jour des claims:", e); 
+    } catch (e) {
+        console.error("❌ Erreur lors de la mise à jour des claims:", e);
     }
 });
 

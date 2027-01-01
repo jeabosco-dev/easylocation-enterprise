@@ -170,7 +170,7 @@ exports.cleanExpiredCashPayments = onSchedule({
                         transaction.update(walletRef, {
                             balance: admin.firestore.FieldValue.increment(paidFromBalance),
                             bonusBalance: admin.firestore.FieldValue.increment(paidFromBonus),
-                            lastUpdate: admin.firestore.FieldValue.serverTimestamp()
+                            last_update: admin.firestore.FieldValue.serverTimestamp()
                         });
 
                         // Générer la transaction d'annulation dans l'historique
@@ -260,7 +260,7 @@ exports.cleanExpiredWelcomeBonus = onSchedule({
                     transaction.update(walletRef, {
                         bonusBalance: 0.0,
                         bonusExpiryDate: null,
-                        lastUpdate: admin.firestore.FieldValue.serverTimestamp()
+                        last_update: admin.firestore.FieldValue.serverTimestamp()
                     });
 
                     // B. Historique dans les opérations du portefeuille
@@ -278,7 +278,7 @@ exports.cleanExpiredWelcomeBonus = onSchedule({
                         walletId: walletId,
                         userId: walletId,
                         participants: [walletId],
-                        title: `Bonus expiré (${montantPerdu.toFixed(2)} \$)`,
+                        title: `Bonus expiré (${montantPerdu.toFixed(2)} $)`,
                         amount: montantPerdu,
                         isPositive: false,
                         date: admin.firestore.FieldValue.serverTimestamp(),

@@ -106,7 +106,7 @@ exports.finalizeTransactionCore = async ({
                 bonusBalance: FieldValue.increment(-cleanBonus),
                 cashback_balance: FieldValue.increment(-cleanCashback),
                 commission_balance: FieldValue.increment(-cleanCommission),
-                lastUpdate: FieldValue.serverTimestamp()
+                last_update: FieldValue.serverTimestamp()
             };
 
             if (d.reliquatRemboursement !== undefined) {
@@ -127,7 +127,7 @@ exports.finalizeTransactionCore = async ({
                         : 0.0,
                     hasReinvested: d.hasReinvested !== undefined ? Boolean(d.hasReinvested) : false,
                     createdAt: FieldValue.serverTimestamp(),
-                    lastUpdate: FieldValue.serverTimestamp()
+                    last_update: FieldValue.serverTimestamp()
                 });
             } else {
                 t.update(walletRef, walletUpdatePayload);

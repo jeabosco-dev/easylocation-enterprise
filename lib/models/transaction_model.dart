@@ -9,8 +9,9 @@ enum TransactionType {
   remboursement,
   retrait,
   ajustement,
-  refund_request,    // ✅ Pour correspondre au Provider
-  service_payment    // ✅ Pour les achats de services/pub
+  refund_request,     // ✅ Pour correspondre au Provider
+  service_payment,    // ✅ Pour les achats de services/pub
+  referral_milestone, // ✅ Commissions de paliers de parrainage (C2C / B2B)
 }
 
 /// Définit l'état de la transaction
@@ -23,8 +24,8 @@ enum TransactionStatus {
 
 class TransactionModel {
   final String id;
-  final String walletId; 
-  final String userId; 
+  final String walletId;
+  final String userId;
 
   final String? senderId;
   final String? senderName;
@@ -33,23 +34,21 @@ class TransactionModel {
 
   final TransactionType type;
   final double amount;
-  final String? titleFromData; 
-  final String referenceFacture; 
+  final String? titleFromData;
+  final String referenceFacture;
   final String? referenceContrat; // ✅ Ajouté pour l'uniformisation (Lien avec collection 'contrats')
   final TransactionStatus status;
   final DateTime date;
-  final String? description; 
+  final String? description;
 
   TransactionModel({
     required this.id,
     required this.walletId,
     required this.userId,
-    
     this.senderId,
     this.senderName,
     this.receiverId,
     this.receiverName,
-
     required this.type,
     required this.amount,
     this.titleFromData,
@@ -60,32 +59,38 @@ class TransactionModel {
     this.description,
   });
 
+  static DateTime _parseDate(dynamic raw) {
+    if (raw is Timestamp) return raw.toDate();
+    if (raw is DateTime) return raw;
+    return DateTime.now();
+  }
+
   // --- RÉCUPÉRATION DEPUIS FIRESTORE ---
   factory TransactionModel.fromMap(Map<String, dynamic> map, String docId) {
+    final rawType = (map['type'] ?? '').toString();
+
     return TransactionModel(
       id: docId,
       walletId: map['walletId'] ?? '',
-      userId: map['userId'] ?? map['walletId'] ?? '', 
-      
+      userId: map['userId'] ?? map['walletId'] ?? '',
       senderId: map['senderId'],
       senderName: map['senderName'],
       receiverId: map['receiverId'],
       receiverName: map['receiverName'],
-      
       type: TransactionType.values.firstWhere(
-        (e) => e.name == map['type'],
+        (e) => e.name == rawType,
         orElse: () => TransactionType.ajustement,
       ),
-      amount: (map['amount'] ?? 0).toDouble(),
-      titleFromData: map['title'], 
-      referenceFacture: map['referenceFacture'] ?? '',
+      amount: (map['amount'] as num?)?.toDouble() ?? 0.0,
+      titleFromData: map['title'],
+      referenceFacture: map['referenceFacture'] ?? map['factureId'] ?? '',
       // ✅ Lecture du contrat avec fallback pour éviter les crashs si absent
-      referenceContrat: map['referenceContrat'] ?? map['contractId'], 
+      referenceContrat: map['referenceContrat'] ?? map['contractId'],
       status: TransactionStatus.values.firstWhere(
         (e) => e.name == map['status'],
         orElse: () => TransactionStatus.pending,
       ),
-      date: (map['date'] as Timestamp?)?.toDate() ?? DateTime.now(),
+      date: _parseDate(map['date'] ?? map['createdAt']),
       description: map['description'],
     );
   }
@@ -95,12 +100,10 @@ class TransactionModel {
     return {
       'walletId': walletId,
       'userId': userId,
-      
       'senderId': senderId,
       'senderName': senderName,
       'receiverId': receiverId,
       'receiverName': receiverName,
-      
       'type': type.name,
       'amount': amount,
       'title': titleFromData,
@@ -113,6 +116,8 @@ class TransactionModel {
   }
 
   // --- UI HELPERS ---
+
+  bool get isReferralMilestone => type == TransactionType.referral_milestone;
 
   /// Retourne un titre lisible
   String get title {
@@ -132,6 +137,8 @@ class TransactionModel {
         return "Retrait de fonds";
       case TransactionType.service_payment:
         return "Achat Service/Pub";
+      case TransactionType.referral_milestone:
+        return "Commission palier parrainage";
       case TransactionType.ajustement:
         return "Ajustement de solde";
     }
@@ -139,7 +146,8 @@ class TransactionModel {
 
   /// Indique si c'est une entrée d'argent (Couleur Verte dans l'UI)
   bool get isPositive {
-    return type == TransactionType.depot || 
-           type == TransactionType.remboursement;
+    return type == TransactionType.depot ||
+        type == TransactionType.remboursement ||
+        type == TransactionType.referral_milestone;
   }
 }

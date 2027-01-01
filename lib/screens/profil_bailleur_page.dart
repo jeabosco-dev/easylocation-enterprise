@@ -440,7 +440,7 @@ class _ServicesBailleurTabState extends State<_ServicesBailleurTab>
             MesCommandesServicesWidget(userId: widget.uid),
             const SizedBox(height: 24),
             const Text(
-              "Services de maintenance",
+              "Nos services d'accompagnement",
               style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
             ),
             const SizedBox(height: 4),

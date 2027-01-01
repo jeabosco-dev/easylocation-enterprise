@@ -188,10 +188,12 @@ class UserService {
           }
 
           // Intégration du referrerId si fourni et absent de l'existant
+          final dynamic rawExistingReferrer = existingData['referrerId'];
+          final String? existingReferrer =
+              rawExistingReferrer is String ? rawExistingReferrer : null;
           if (finalReferrerId != null &&
               finalReferrerId.isNotEmpty &&
-              (existingData['referrerId'] == null ||
-                  (existingData['referrerId'] as String).isEmpty)) {
+              (existingReferrer == null || existingReferrer.isEmpty)) {
             updatePayload['referrerId'] = finalReferrerId;
           }
 

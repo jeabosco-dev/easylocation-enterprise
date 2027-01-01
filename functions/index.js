@@ -45,7 +45,7 @@ const walletPayments = require('./modules/wallet_payments');
 exports.generateMaxicashUrl = payments.generateMaxicashUrl;
 exports.maxicashWebhook = payments.maxicashWebhook;
 exports.onPaymentStatusUpdated = payments.onPaymentStatusUpdated;
-exports.onFactureReserved = payments.onFactureReserved; 
+exports.onFactureReserved = payments.onFactureReserved;
 
 // Validation manuelle
 exports.finalizeManualPayment = manualPayments.finalizeManualPayment;
@@ -70,6 +70,10 @@ exports.rejectWithdrawal = withdrawals.rejectWithdrawal;
 const referrals = require('./modules/referrals');
 exports.onContractFinalizedRewardPartner = referrals.onContractFinalizedRewardPartner;
 
+// --- MODULE : PALIERS DE PARRAINAGE (C2C & B2B) ---
+const referralMilestones = require('./modules/referral_milestones');
+exports.onUserReferralMilestone = referralMilestones.onUserReferralMilestone;
+
 // --- MODULE : PROPRIÉTÉS ---
 const properties = require('./modules/properties');
 exports.onNewPropertyCreated = properties.onNewPropertyCreated;
@@ -87,7 +91,7 @@ exports.sendSupportEmail = services.sendSupportEmail;
 exports.getGeminiResponse = services.getGeminiResponse;
 exports.onRefundPaidNotifyLocataire = services.onRefundPaidNotifyLocataire;
 exports.onVisitRequestUpdated = services.onVisitRequestUpdated;
-exports.sendNotification = services.sendNotification; 
+exports.sendNotification = services.sendNotification;
 
 // --- MODULE : MAINTENANCE ---
 const system = require('./modules/system');

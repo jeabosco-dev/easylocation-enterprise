@@ -270,7 +270,6 @@ exports.confirmWithdrawal = onCall(async (request) => {
             // 1. Mise à jour du portefeuille
             transaction.update(walletRef, {
                 ...walletUpdateField,
-                lastUpdate: admin.firestore.FieldValue.serverTimestamp(),
                 last_update: admin.firestore.FieldValue.serverTimestamp(),
             });
 

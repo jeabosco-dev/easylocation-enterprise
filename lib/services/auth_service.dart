@@ -230,13 +230,20 @@ class AuthService {
         throw UiException("Erreur d'identité Firebase.");
       }
 
+      // Garde-fou anti-auto-parrainage
+      final String? safeReferrerId =
+          (referrerId != null && referrerId.trim().isNotEmpty && referrerId != firebaseUser.uid)
+              ? referrerId.trim()
+              : null;
+
       // --- 3. PRÉPARATION DES DONNÉES & STRUCTURE REFERRAL ---
       Map<String, dynamic> processedUserData = Map.from(userData);
 
-      if (referrerId != null && !processedUserData.containsKey('referral')) {
+      if (safeReferrerId != null && !processedUserData.containsKey('referral')) {
         processedUserData['referral'] = {
-          'type': referrerId.startsWith('PART-') ? 'partner' : 'user',
-          'id': referrerId,
+          'type': safeReferrerId.startsWith('PART-') ? 'partner' : 'user',
+          'id': safeReferrerId,
+          'referrerId': safeReferrerId,
           'source': 'qr',
           'createdAt': FieldValue.serverTimestamp(),
         };
@@ -244,7 +251,7 @@ class AuthService {
 
       final Map<String, dynamic> completeUserData = {
         ...processedUserData,
-        if (referrerId != null) 'referrerId': referrerId,
+        if (safeReferrerId != null) 'referrerId': safeReferrerId,
         'isFirstPaymentDone': false,
         'createdAt': FieldValue.serverTimestamp(),
       };
@@ -256,7 +263,7 @@ class AuthService {
       await _userService.syncUser(newUser, roleInitial, completeUserData);
 
       // --- 4.1 AUTOMATISATION POUR LE PARRAIN (ENREGISTREMENT DANS SON RÉSEAU) ---
-      if (referrerId != null) {
+      if (safeReferrerId != null) {
         try {
           String prenomFilleul = userData['prenom'] ?? 'Utilisateur';
           String nomFilleul = userData['nom'] ?? '';
@@ -266,7 +273,7 @@ class AuthService {
           // Écriture automatique dans la sous-collection du parrain (PART- ou UID)
           await _firestore
               .collection('partenaires')
-              .doc(referrerId)
+              .doc(safeReferrerId)
               .collection('filleuls')
               .doc(firebaseUser.uid)
               .set({
@@ -277,7 +284,7 @@ class AuthService {
           }, SetOptions(merge: true));
 
           // Inscription et mise à jour des stats globales du parrain
-          await _firestore.collection('partenaires').doc(referrerId).set({
+          await _firestore.collection('partenaires').doc(safeReferrerId).set({
             'stats_comptes': FieldValue.increment(1),
             'last_activity': FieldValue.serverTimestamp(),
           }, SetOptions(merge: true));
@@ -309,7 +316,7 @@ class AuthService {
           'bonusExpiryDate': Timestamp.fromDate(expiry),
           'welcomeBonusApplied': true,
           'currency': 'USD',
-          'lastUpdate': FieldValue.serverTimestamp(),
+          'last_update': FieldValue.serverTimestamp(),
           'accountType': roleInitial,
           'status': 'active',
           'isSuspended': false,
@@ -333,6 +340,7 @@ class AuthService {
           'currency': 'USD',
           'accountType': roleInitial,
           'status': 'active',
+          'last_update': FieldValue.serverTimestamp(),
         }, SetOptions(merge: true));
       }
 

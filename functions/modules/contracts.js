@@ -17,7 +17,7 @@ function addMonthsSecure(date, months) {
     const d = new Date(date.getTime());
     const expectedMonth = (d.getMonth() + months) % 12;
     d.setMonth(d.getMonth() + months);
-    
+
     if (d.getMonth() !== expectedMonth && d.getMonth() !== (expectedMonth < 0 ? expectedMonth + 12 : expectedMonth)) {
         d.setDate(0);
     }
@@ -28,117 +28,147 @@ function addMonthsSecure(date, months) {
  * TRIGGER: Calcul et distribution du Cashback/Remise centralisé dans la collection 'wallets'
  * Et création des reçus dans la collection globale 'transactions' pour l'historique de l'application
  */
-exports.onFactureValidated = onDocumentUpdated("factures/{factureId}", async (event) => {
-    const before = event.data.before.data();
-    const after = event.data.after.data();
+exports.onFactureValidated = onDocumentUpdated(
+    {
+        document: "factures/{factureId}",
+        region: region,
+    },
+    async (event) => {
+        const before = event.data.before.data();
+        const after = event.data.after.data();
 
-    // 🎯 Conditions d'activation : Validation Locataire OU Clôture Admin
-    const estValideParLocataire = (after.confirmationLocataire === 'valide' && before.confirmationLocataire !== 'valide');
-    const estClotureParAdmin = (after.etapeDossier === 'cloture' && before.etapeDossier !== 'cloture');
+        // Conditions d'activation : Validation Locataire OU Clôture Admin
+        const estValideParLocataire = (after.confirmationLocataire === 'valide' && before.confirmationLocataire !== 'valide');
+        const estClotureParAdmin = (after.etapeDossier === 'cloture' && before.etapeDossier !== 'cloture');
 
-    // 🛡️ Sécurité : Éviter tout re-déclenchement si le cashback a déjà été attribué sur cette facture
-    const dejaDistribue = (after.montantCashback && after.montantCashback > 0) || after.dateDistributionCashback;
+        // Pré-vérification rapide avant transaction
+        const dejaDistribue =
+            (after.montantCashback && after.montantCashback > 0) ||
+            (after.montantRemiseBailleur && after.montantRemiseBailleur > 0) ||
+            after.dateDistributionCashback;
 
-    if ((estValideParLocataire || estClotureParAdmin) && !dejaDistribue) {
-        
+        if ((!estValideParLocataire && !estClotureParAdmin) || dejaDistribue) {
+            return null;
+        }
+
         try {
             const configDoc = await db.collection('settings').doc('app_config').get();
             if (!configDoc.exists) return null;
+
             const config = configDoc.data().loyalty_config;
-
-            // 🎯 Nouvelle formule : Base = totalNetUSD - commissionBailleur
-            const totalNet = after.totalNetUSD || 0;
-            const comBailleur = after.commissionBailleur || 0;
-            const baseCashbackLocataire = Math.max(0, totalNet - comBailleur);
-
-            const cashbackLocataire = baseCashbackLocataire * ((config?.locataire_cashback_percent || 0) / 100);
-            const remiseBailleur = (after.commissionBailleur || 0) * ((config?.bailleur_discount_percent || 0) / 100);
-
-            const batch = db.batch();
-            const factureIdClair = after.id || event.params.factureId;
-
-            // 1. Distribution au Locataire (vers collection wallets + journal des transactions globales)
-            if (after.clientId && cashbackLocataire > 0) {
-                const walletRef = db.collection('wallets').doc(after.clientId);
-                
-                batch.set(walletRef, {
-                    'cashback_balance': admin.firestore.FieldValue.increment(cashbackLocataire),
-                    'last_update': getFieldValue().serverTimestamp()
-                }, { merge: true });
-                
-                const logRef = walletRef.collection('operations').doc();
-                batch.set(logRef, {
-                    amount: cashbackLocataire,
-                    type: "CASHBACK_VALIDATION",
-                    factureId: factureIdClair,
-                    timestamp: getFieldValue().serverTimestamp()
-                });
-
-                // 🎯 Enregistrement dans la collection globale 'transactions' pour affichage dans l'historique de l'app
-                const txGlobalRef = db.collection('transactions').doc();
-                batch.set(txGlobalRef, {
-                    walletId: after.clientId,
-                    userId: after.clientId,
-                    participants: [after.clientId],
-                    title: "Cashback de fidélité",
-                    amount: cashbackLocataire,
-                    isPositive: true,
-                    type: "depot",
-                    status: "success",
-                    referenceFacture: factureIdClair,
-                    date: getFieldValue().serverTimestamp(),
-                    description: "Gain de cashback suite à la validation du bail"
-                });
+            // Garde-fou : ne rien distribuer si le programme de fidélité est désactivé
+            if (!config || config.is_active !== true) {
+                return null;
             }
 
-            // 2. Distribution au Bailleur (vers collection wallets + journal des transactions globales)
-            if (after.bailleurId && remiseBailleur > 0) {
-                const walletRef = db.collection('wallets').doc(after.bailleurId);
-                
-                batch.set(walletRef, {
-                    'commission_balance': admin.firestore.FieldValue.increment(remiseBailleur),
-                    'last_update': getFieldValue().serverTimestamp()
-                }, { merge: true });
-                
-                const logRef = walletRef.collection('operations').doc();
-                batch.set(logRef, {
-                    amount: remiseBailleur,
-                    type: "REMISE_COMMISSION",
-                    factureId: factureIdClair,
-                    timestamp: getFieldValue().serverTimestamp()
+            const factureRef = event.data.after.ref;
+
+            await db.runTransaction(async (transaction) => {
+                // Re-lecture transactionnelle pour empêcher tout double crédit en cas de concurrence
+                const freshFactureDoc = await transaction.get(factureRef);
+                if (!freshFactureDoc.exists) return;
+
+                const freshData = freshFactureDoc.data();
+                const alreadyPaid =
+                    (freshData.montantCashback && freshData.montantCashback > 0) ||
+                    (freshData.montantRemiseBailleur && freshData.montantRemiseBailleur > 0) ||
+                    freshData.dateDistributionCashback;
+
+                if (alreadyPaid) return;
+
+                // Nouvelle formule : Base = totalNetUSD - commissionBailleur
+                const totalNet = Number(freshData.totalNetUSD) || 0;
+                const comBailleur = Number(freshData.commissionBailleur) || 0;
+                const baseCashbackLocataire = Math.max(0, totalNet - comBailleur);
+
+                const cashbackLocataire = baseCashbackLocataire * ((Number(config.locataire_cashback_percent) || 0) / 100);
+                const remiseBailleur = comBailleur * ((Number(config.bailleur_discount_percent) || 0) / 100);
+
+                const factureIdClair = freshData.id || event.params.factureId;
+
+                // 1. Distribution au Locataire (vers collection wallets + journal des transactions globales)
+                if (freshData.clientId && cashbackLocataire > 0) {
+                    const walletRef = db.collection('wallets').doc(freshData.clientId);
+
+                    transaction.set(walletRef, {
+                        'cashback_balance': admin.firestore.FieldValue.increment(cashbackLocataire),
+                        'last_update': getFieldValue().serverTimestamp()
+                    }, { merge: true });
+
+                    const logRef = walletRef.collection('operations').doc();
+                    transaction.set(logRef, {
+                        amount: cashbackLocataire,
+                        type: "CASHBACK_VALIDATION",
+                        factureId: factureIdClair,
+                        timestamp: getFieldValue().serverTimestamp()
+                    });
+
+                    // Enregistrement dans la collection globale 'transactions' pour affichage dans l'historique de l'app
+                    const txGlobalRef = db.collection('transactions').doc();
+                    transaction.set(txGlobalRef, {
+                        walletId: freshData.clientId,
+                        userId: freshData.clientId,
+                        participants: [freshData.clientId],
+                        title: "Cashback de fidélité",
+                        amount: cashbackLocataire,
+                        isPositive: true,
+                        type: "depot",
+                        status: "success",
+                        referenceFacture: factureIdClair,
+                        date: getFieldValue().serverTimestamp(),
+                        description: "Gain de cashback suite à la validation du bail"
+                    });
+                }
+
+                // 2. Distribution au Bailleur (vers collection wallets + journal des transactions globales)
+                if (freshData.bailleurId && remiseBailleur > 0) {
+                    const walletRef = db.collection('wallets').doc(freshData.bailleurId);
+
+                    transaction.set(walletRef, {
+                        'commission_balance': admin.firestore.FieldValue.increment(remiseBailleur),
+                        'last_update': getFieldValue().serverTimestamp()
+                    }, { merge: true });
+
+                    const logRef = walletRef.collection('operations').doc();
+                    transaction.set(logRef, {
+                        amount: remiseBailleur,
+                        type: "REMISE_COMMISSION",
+                        factureId: factureIdClair,
+                        timestamp: getFieldValue().serverTimestamp()
+                    });
+
+                    // Enregistrement dans la collection globale 'transactions' pour le Bailleur
+                    const txGlobalBailleurRef = db.collection('transactions').doc();
+                    transaction.set(txGlobalBailleurRef, {
+                        walletId: freshData.bailleurId,
+                        userId: freshData.bailleurId,
+                        participants: [freshData.bailleurId],
+                        title: "Remise Commission Bailleur",
+                        amount: remiseBailleur,
+                        isPositive: true,
+                        type: "depot",
+                        status: "success",
+                        referenceFacture: factureIdClair,
+                        date: getFieldValue().serverTimestamp(),
+                        description: "Avantage fidélité bailleur sur commission"
+                    });
+                }
+
+                // 3. Mise à jour de la facture pour marquer le cashback et la remise bailleur distribués
+                transaction.update(factureRef, {
+                    montantCashback: cashbackLocataire,
+                    montantRemiseBailleur: remiseBailleur,
+                    dateDistributionCashback: getFieldValue().serverTimestamp()
                 });
 
-                // 🎯 Enregistrement dans la collection globale 'transactions' pour le Bailleur
-                const txGlobalBailleurRef = db.collection('transactions').doc();
-                batch.set(txGlobalBailleurRef, {
-                    walletId: after.bailleurId,
-                    userId: after.bailleurId,
-                    participants: [after.bailleurId],
-                    title: "Remise Commission Bailleur",
-                    amount: remiseBailleur,
-                    isPositive: true,
-                    type: "depot",
-                    status: "success",
-                    referenceFacture: factureIdClair,
-                    date: getFieldValue().serverTimestamp(),
-                    description: "Avantage fidélité bailleur sur commission"
-                });
-            }
-
-            // 3. Mise à jour de la facture pour marquer le cashback distribué
-            batch.update(event.data.after.ref, {
-                montantCashback: cashbackLocataire,
-                dateDistributionCashback: getFieldValue().serverTimestamp()
+                console.log(`[CASHBACK/REMISE] Locataire: ${cashbackLocataire}$ | Bailleur: ${remiseBailleur}$ pour facture ${factureIdClair}`);
             });
-
-            await batch.commit();
-            console.log(`[CASHBACK] Distribué (${cashbackLocataire} $) pour facture ${factureIdClair} avec entrée d'historique dans transactions`);
         } catch (e) {
             console.error("Erreur calcul cashback:", e);
         }
+        return null;
     }
-    return null;
-});
+);
 
 /**
  * Création rapide d'une propriété et d'un contrat lié
@@ -267,10 +297,16 @@ exports.cloturerBail = onCall({ region: region }, async (request) => {
 /**
  * Trigger création contrat (Legacy)
  */
-exports.onContractCreated = onDocumentCreated("contrats/{contractId}", async (event) => {
-    const data = event.data.data();
-    if (data.status === STATUS_ACTIF || data.statut === 'actif') {
-        console.log(`[CONTRACT] Nouveau contrat actif: ${event.params.contractId}`);
+exports.onContractCreated = onDocumentCreated(
+    {
+        document: "contrats/{contractId}",
+        region: region,
+    },
+    async (event) => {
+        const data = event.data.data();
+        if (data.status === STATUS_ACTIF || data.statut === 'actif') {
+            console.log(`[CONTRACT] Nouveau contrat actif: ${event.params.contractId}`);
+        }
+        return null;
     }
-    return null;
-});
+);

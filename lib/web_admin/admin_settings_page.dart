@@ -2,7 +2,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:flutter/material.dart';
 import 'package:easylocation_mvp/widgets/admin/upsell_tab_widget.dart';
 // ✅ IMPORT DES WIDGETS DÉPORTÉS
+import 'package:easylocation_mvp/widgets/admin/welcome_bonus_settings_widget.dart';
 import 'package:easylocation_mvp/widgets/admin/referral_settings_widget.dart';
+import 'package:easylocation_mvp/widgets/admin/referral_milestones_settings_widget.dart';
 import 'package:easylocation_mvp/widgets/admin/loyalty_settings_widget.dart';
 import 'package:easylocation_mvp/widgets/admin/location_editor_widget.dart';
 import 'package:easylocation_mvp/widgets/admin/category_editor_widget.dart';
@@ -39,7 +41,7 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
   Map<String, dynamic>? _guaranteeBailleurConfig;
   int? _guaranteeBailleurDaysFallback;
 
-  // 3. ✅ MARKETING (Bienvenue, Parrainage & Fidélité)
+  // 3. ✅ MARKETING (Bienvenue, Parrainage, Paliers & Fidélité)
   bool _isWelcomeBonusActive = false;
   final TextEditingController _welcomeAmountController =
       TextEditingController();
@@ -51,6 +53,13 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
       TextEditingController();
   final TextEditingController _refereeRewardController =
       TextEditingController();
+
+  // ✅ VARIABLES PALIERS DE PARRAINAGE (MILESTONES)
+  bool _isReferralMilestonesActive = true;
+  final TextEditingController _referralMilestoneSizeController =
+      TextEditingController(text: "10");
+  final TextEditingController _referralMilestoneRewardController =
+      TextEditingController(text: "1.0");
 
   // ✅ VARIABLES FIDÉLITÉ (LOYALTY)
   bool _isLoyaltyActive = false;
@@ -66,7 +75,8 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
   Map<String, TextEditingController> paymentNameControllers = {};
 
   // 5. Services Upsell
- List<Map<String, dynamic>> upsellServiceControllers = [];
+  // 5. Services Upsell
+List<Map<String, dynamic>> upsellServiceControllers = [];
 
   bool _isLoading = true;
 
@@ -96,13 +106,13 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
               (data['guarantee_bailleur_days'] as num?)?.toInt();
 
           // ✅ Chargement Bonus de Bienvenue
-          if (data['welcome_bonus'] != null) {
-            final bonus = data['welcome_bonus'] as Map<String, dynamic>;
-            _isWelcomeBonusActive = bonus['is_active'] ?? false;
-            _welcomeAmountController.text = bonus['amount']?.toString() ?? "5";
-            _welcomeDurationController.text =
-                bonus['duration_days']?.toString() ?? "30";
-          }
+          final welcomeData = WelcomeBonusSettingsWidget.fromFirestore(
+            data['welcome_bonus'] as Map<String, dynamic>?,
+          );
+          _isWelcomeBonusActive = welcomeData['is_active'] as bool;
+          _welcomeAmountController.text = welcomeData['amount'] as String;
+          _welcomeDurationController.text =
+              welcomeData['duration_days'] as String;
 
           // ✅ Chargement Parrainage
           if (data['referral_config'] != null) {
@@ -113,6 +123,16 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
             _refereeRewardController.text =
                 ref['referee_reward']?.toString() ?? "2";
           }
+
+          // ✅ Chargement Paliers de Parrainage
+          final milestonesData = ReferralMilestonesSettingsWidget.fromFirestore(
+            data['referral_milestones_config'] as Map<String, dynamic>?,
+          );
+          _isReferralMilestonesActive = milestonesData['is_active'] as bool;
+          _referralMilestoneSizeController.text =
+              milestonesData['milestone_size'] as String;
+          _referralMilestoneRewardController.text =
+              milestonesData['reward_usd'] as String;
 
           // ✅ CHARGEMENT FIDÉLITÉ (LOYALTY)
           if (data['loyalty_config'] != null) {
@@ -155,26 +175,46 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
             });
           }
 
-          if (data['upsell_services'] != null) {
-            List<Map<String, dynamic>> services =
-                (data['upsell_services'] as List<dynamic>? ?? [])
-                    .map((e) => Map<String, dynamic>.from(e as Map))
-                    .toList();
+// ✅ CHARGEMENT DES SERVICES UPSELL
+final rawUpsellServices = data['upsell_services'];
 
-            upsellServiceControllers = services.map((s) {
-              return {
-                'id': s['id'] ?? '',
-                'nom': TextEditingController(text: s['nom'] ?? ''),
-                'prix':
-                    TextEditingController(text: s['prix']?.toString() ?? '0'),
-                'description':
-                    TextEditingController(text: s['description'] ?? ''),
-                'famille':
-                    TextEditingController(text: s['famille'] ?? 'ENTRETIEN'),
-                'is_percentage': s['is_percentage'] ?? false,
-              };
-            }).toList();
-          }
+if (rawUpsellServices is List) {
+  final List<Map<String, dynamic>> services =
+      rawUpsellServices
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+
+  // Nettoyer les anciens contrôleurs avant remplacement
+  for (final s in upsellServiceControllers) {
+    (s['nom'] as TextEditingController).dispose();
+    (s['prix'] as TextEditingController).dispose();
+    (s['description'] as TextEditingController).dispose();
+    (s['famille'] as TextEditingController).dispose();
+  }
+
+  upsellServiceControllers = services.map((s) {
+    return <String, dynamic>{
+      'id': s['id']?.toString() ?? '',
+      'nom': TextEditingController(
+        text: s['nom']?.toString() ?? '',
+      ),
+      'prix': TextEditingController(
+        text: s['prix']?.toString() ?? '0',
+      ),
+      'description': TextEditingController(
+        text: s['description']?.toString() ?? '',
+      ),
+      'famille': TextEditingController(
+        text: s['famille']?.toString() ?? 'ENTRETIEN',
+      ),
+      'is_percentage': s['is_percentage'] == true,
+    };
+  }).toList();
+} else {
+  upsellServiceControllers = [];
+}
+
           _isLoading = false;
         });
       }
@@ -207,29 +247,32 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
         };
       });
 
-      List<Map<String, dynamic>> updatedUpsell =
-          upsellServiceControllers.map((s) {
-        return {
-          'id': s['id'],
-          'nom': (s['nom'] as TextEditingController).text.trim(),
-          'prix':
-              double.tryParse((s['prix'] as TextEditingController).text) ?? 0.0,
-          'description':
-              (s['description'] as TextEditingController).text.trim(),
-          'famille': (s['famille'] as TextEditingController).text.trim(),
-          'is_percentage': s['is_percentage'],
-        };
-      }).toList();
+      final List<Map<String, dynamic>> updatedUpsell =
+    upsellServiceControllers.map((s) {
+  return <String, dynamic>{
+    'id': s['id'],
+    'nom': (s['nom'] as TextEditingController).text.trim(),
+    'prix': double.tryParse(
+          (s['prix'] as TextEditingController).text.trim(),
+        ) ??
+        0.0,
+    'description':
+        (s['description'] as TextEditingController).text.trim(),
+    'famille': (s['famille'] as TextEditingController).text.trim(),
+    'is_percentage': s['is_percentage'] == true,
+  };
+}).toList();
 
       await _firestore.collection('settings').doc('app_config').set({
         'taux_usd_cdf': double.tryParse(_tauxUsdController.text) ?? 2500.0,
         'refund_service_fee': double.tryParse(_refundFeeController.text) ?? 5.0,
 
-        'welcome_bonus': {
-          'is_active': _isWelcomeBonusActive,
-          'amount': double.tryParse(_welcomeAmountController.text) ?? 5.0,
-          'duration_days': int.tryParse(_welcomeDurationController.text) ?? 30,
-        },
+        'welcome_bonus': WelcomeBonusSettingsWidget(
+          isActive: _isWelcomeBonusActive,
+          amountController: _welcomeAmountController,
+          durationController: _welcomeDurationController,
+          onToggle: (_) {},
+        ).toFirestore(),
 
         'referral_config': {
           'is_active': _isReferralActive,
@@ -238,6 +281,14 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
           'referee_reward':
               double.tryParse(_refereeRewardController.text) ?? 2.0,
         },
+
+        // ✅ SAUVEGARDE CONFIGURATION PALIERS DE PARRAINAGE
+        'referral_milestones_config': ReferralMilestonesSettingsWidget(
+          isActive: _isReferralMilestonesActive,
+          milestoneSizeController: _referralMilestoneSizeController,
+          rewardUsdController: _referralMilestoneRewardController,
+          onToggle: (_) {},
+        ).toFirestore(),
 
         // ✅ SAUVEGARDE CONFIGURATION FIDÉLITÉ
         'loyalty_config': {
@@ -362,46 +413,11 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text("🎁 Bonus de Bienvenue",
-              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          const Text(
-              "Ces crédits sont offerts automatiquement à chaque nouvel utilisateur inscrit.",
-              style: TextStyle(color: Colors.grey)),
-          const SizedBox(height: 20),
-          Card(
-            elevation: 0,
-            shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: Colors.grey.shade300)),
-            child: Padding(
-              padding: const EdgeInsets.all(16.0),
-              child: Column(
-                children: [
-                  SwitchListTile(
-                    title: const Text("Activer le bonus de bienvenue"),
-                    subtitle: Text(_isWelcomeBonusActive
-                        ? "Le bonus est actuellement DISTRIBUÉ"
-                        : "Le bonus est actuellement DÉSACTIVÉ"),
-                    value: _isWelcomeBonusActive,
-                    onChanged: (val) =>
-                        setState(() => _isWelcomeBonusActive = val),
-                  ),
-                  const Divider(),
-                  Wrap(
-                    spacing: 20,
-                    runSpacing: 20,
-                    children: [
-                      _buildField(_welcomeAmountController,
-                          "Montant Offert (\$)", Icons.monetization_on, 300,
-                          isNumeric: true),
-                      _buildField(_welcomeDurationController,
-                          "Durée de validité (Jours)", Icons.timer, 300,
-                          isNumeric: true),
-                    ],
-                  ),
-                ],
-              ),
-            ),
+          WelcomeBonusSettingsWidget(
+            isActive: _isWelcomeBonusActive,
+            amountController: _welcomeAmountController,
+            durationController: _welcomeDurationController,
+            onToggle: (val) => setState(() => _isWelcomeBonusActive = val),
           ),
           const SizedBox(height: 30),
           const Divider(),
@@ -411,6 +427,16 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
             referrerController: _referrerRewardController,
             refereeController: _refereeRewardController,
             onToggle: (val) => setState(() => _isReferralActive = val),
+          ),
+          const SizedBox(height: 30),
+          const Divider(),
+          const SizedBox(height: 10),
+          ReferralMilestonesSettingsWidget(
+            isActive: _isReferralMilestonesActive,
+            milestoneSizeController: _referralMilestoneSizeController,
+            rewardUsdController: _referralMilestoneRewardController,
+            onToggle: (val) =>
+                setState(() => _isReferralMilestonesActive = val),
           ),
           const SizedBox(height: 30),
           const Divider(),
@@ -615,6 +641,8 @@ class _AdminSettingsPageState extends State<AdminSettingsPage> {
     _welcomeDurationController.dispose();
     _referrerRewardController.dispose();
     _refereeRewardController.dispose();
+    _referralMilestoneSizeController.dispose();
+    _referralMilestoneRewardController.dispose();
     _locataireCashbackController.dispose();
     _bailleurDiscountController.dispose();
     bailleurControllers.forEach((_, c) => c.dispose());

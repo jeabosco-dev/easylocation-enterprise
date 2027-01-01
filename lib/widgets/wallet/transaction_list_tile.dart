@@ -17,35 +17,56 @@ class TransactionListTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool isPositive = transaction.isPositive;
-    final String dateStr = DateFormat('dd MMM yyyy, HH:mm').format(transaction.date);
-    
+    final String dateStr =
+        DateFormat('dd MMM yyyy, HH:mm').format(transaction.date);
+
     // Logique P2P : Vérifie si l'utilisateur courant est le destinataire
     final isIncoming = transaction.receiverId == currentUserId;
-    
-    // Texte dynamique pour le sous-titre
+    final bool isReferralMilestone = transaction.isReferralMilestone;
+
     String getSubtitleText() {
-      // Si ce n'est pas un transfert P2P (pas de senderId/receiverId), on affiche la date
-      if (transaction.senderId == null || transaction.receiverId == null) {
-        return dateStr;
+      if (transaction.senderId != null && transaction.receiverId != null) {
+        return isIncoming
+            ? "Reçu de ${transaction.senderName ?? 'Inconnu'}"
+            : "Envoyé à ${transaction.receiverName ?? 'Inconnu'}";
       }
-      
-      // Sinon, on affiche le mouvement P2P
-      return isIncoming 
-          ? "Reçu de ${transaction.senderName ?? 'Inconnu'}" 
-          : "Envoyé à ${transaction.receiverName ?? 'Inconnu'}";
+
+      if (isReferralMilestone) {
+        final desc = transaction.description?.trim();
+        if (desc != null && desc.isNotEmpty) {
+          return "$desc • $dateStr";
+        }
+        return "Commission palier parrainage • $dateStr";
+      }
+
+      return dateStr;
     }
+
+    final Color iconBgColor = isReferralMilestone
+        ? Colors.purple.shade50
+        : (isPositive ? Colors.green.shade50 : Colors.red.shade50);
+
+    final Color iconColor = isReferralMilestone
+        ? Colors.purple.shade700
+        : (isPositive ? Colors.green : Colors.red);
+
+    final IconData iconData = isReferralMilestone
+        ? Icons.emoji_events_rounded
+        : (isPositive ? Icons.arrow_downward : Icons.arrow_upward);
 
     return ListTile(
       leading: CircleAvatar(
-        backgroundColor: isPositive ? Colors.green.shade50 : Colors.red.shade50,
+        backgroundColor: iconBgColor,
         child: Icon(
-          isPositive ? Icons.arrow_downward : Icons.arrow_upward,
-          color: isPositive ? Colors.green : Colors.red,
+          iconData,
+          color: iconColor,
           size: 20,
         ),
       ),
       title: Text(
-        transaction.title,
+        isReferralMilestone && transaction.title.trim().isEmpty
+            ? "Commission palier parrainage"
+            : transaction.title,
         style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
       ),
       subtitle: Text(

@@ -13,7 +13,7 @@ class WalletProvider with ChangeNotifier {
   WalletModel? _wallet;
   List<TransactionModel> _transactions = [];
   List<Map<String, dynamic>> _incomingRequests = [];
-  
+
   // Variables pour mémoriser les streams en cours
   String? _lastListeningPhone;
   String? _currentUidListening;
@@ -43,13 +43,15 @@ class WalletProvider with ChangeNotifier {
 
   void listenToWallet(String? userId) {
     if (userId == null || userId.isEmpty) {
-      debugPrint("🚨 [WALLET] Tentative de stream avec un UID nul ou vide. Abandon.");
+      debugPrint(
+          "🚨 [WALLET] Tentative de stream avec un UID nul ou vide. Abandon.");
       return;
     }
 
     // Protection contre les doubles appels
     if (_currentUidListening == userId) {
-      debugPrint("ℹ️ [WALLET] Déjà en train d'écouter l'utilisateur $userId. Aucun changement.");
+      debugPrint(
+          "ℹ️ [WALLET] Déjà en train d'écouter l'utilisateur $userId. Aucun changement.");
       return;
     }
 
@@ -73,7 +75,7 @@ class WalletProvider with ChangeNotifier {
           doc.data() as Map<String, dynamic>,
           doc.id,
         );
-        
+
         final phone = _wallet?.phoneNumber;
         if (phone != null && phone.isNotEmpty) {
           listenToIncomingRequests(normalizePhoneNumber(phone));
@@ -94,12 +96,15 @@ class WalletProvider with ChangeNotifier {
           .map((doc) => TransactionModel.fromMap(doc.data(), doc.id))
           .toList();
       notifyListeners();
-    }, onError: (e, stack) => _handleStreamError(e, stack, "transactions", userId));
+    },
+        onError: (e, stack) =>
+            _handleStreamError(e, stack, "transactions", userId));
   }
 
   void listenToIncomingRequests(String userPhone) {
     if (_auth.currentUser == null) {
-      debugPrint("🚨 [PAYMENT_REQUESTS] Utilisateur non authentifié. Stream non démarré.");
+      debugPrint(
+          "🚨 [PAYMENT_REQUESTS] Utilisateur non authentifié. Stream non démarré.");
       return;
     }
 
@@ -108,12 +113,14 @@ class WalletProvider with ChangeNotifier {
 
     // 2. Vérifier si c'est le même numéro déjà écouté
     if (_lastListeningPhone == normalizedPhone) {
-      debugPrint("ℹ️ [PAYMENT_REQUESTS] Déjà en train d'écouter le numéro $normalizedPhone. Pas de redémarrage.");
+      debugPrint(
+          "ℹ️ [PAYMENT_REQUESTS] Déjà en train d'écouter le numéro $normalizedPhone. Pas de redémarrage.");
       return;
     }
 
     // 3. Sinon, annuler et créer
-    debugPrint("🔄 [PAYMENT_REQUESTS] Changement de numéro détecté. Nouveau stream pour $normalizedPhone.");
+    debugPrint(
+        "🔄 [PAYMENT_REQUESTS] Changement de numéro détecté. Nouveau stream pour $normalizedPhone.");
     _lastListeningPhone = normalizedPhone;
 
     _requestSub?.cancel();
@@ -138,7 +145,7 @@ class WalletProvider with ChangeNotifier {
     _wallet = null;
     _transactions = [];
     _incomingRequests = [];
-    _lastListeningPhone = null; 
+    _lastListeningPhone = null;
     _currentUidListening = null; // Reset de l'UID mémorisé
     _walletSub?.cancel();
     _txSub?.cancel();
@@ -174,14 +181,14 @@ Error      : $e
         scope.setUser(SentryUser(id: currentUid));
         scope.setTag("stream", collection);
         scope.setTag("collection", collection);
-        
+
         if (e is FirebaseException) {
           scope.setExtra("firebaseCode", e.code);
           scope.setExtra("collection", collection);
           scope.setExtra("targetId", id);
           scope.setExtra("authenticatedUid", currentUid);
         }
-        
+
         scope.setExtra("is_auth", user != null);
         scope.setExtra("error_type", e.runtimeType.toString());
       },
@@ -228,7 +235,8 @@ Error      : $e
     try {
       _isLoading = true;
       notifyListeners();
-      final callable = FirebaseFunctions.instanceFor(region: 'europe-west1').httpsCallable('processWithdrawal');
+      final callable = FirebaseFunctions.instanceFor(region: 'europe-west1')
+          .httpsCallable('processWithdrawal');
       await callable.call({
         'amount': amount,
         'fee': fee,
@@ -254,7 +262,8 @@ Error      : $e
     _isLoading = true;
     notifyListeners();
     try {
-      final callable = FirebaseFunctions.instanceFor(region: 'europe-west1').httpsCallable('initiateHybridPayment');
+      final callable = FirebaseFunctions.instanceFor(region: 'europe-west1')
+          .httpsCallable('initiateHybridPayment');
       final result = await callable.call({
         'serviceId': serviceId,
         'serviceType': serviceType,
@@ -273,7 +282,8 @@ Error      : $e
     required String receiverPhone,
     required double amount,
   }) async {
-    final callable = FirebaseFunctions.instanceFor(region: 'europe-west1').httpsCallable('transferCredits');
+    final callable = FirebaseFunctions.instanceFor(region: 'europe-west1')
+        .httpsCallable('transferCredits');
     await callable.call({
       'receiverPhone': normalizePhoneNumber(receiverPhone),
       'amount': amount,
@@ -285,7 +295,8 @@ Error      : $e
     required String receiverPhone,
     required double amount,
   }) async {
-    final callable = FirebaseFunctions.instanceFor(region: 'europe-west1').httpsCallable('sendCreditsFromPartner');
+    final callable = FirebaseFunctions.instanceFor(region: 'europe-west1')
+        .httpsCallable('sendCreditsFromPartner');
     await callable.call({
       'partnerId': partnerId,
       'receiverPhone': normalizePhoneNumber(receiverPhone),
@@ -300,9 +311,14 @@ Error      : $e
     final userId = _auth.currentUser!.uid;
     final normalizedReceiverPhone = normalizePhoneNumber(receiverPhone);
 
-    final senderDoc = await FirebaseFirestore.instance.collection('utilisateurs').doc(userId).get();
+    final senderDoc = await FirebaseFirestore.instance
+        .collection('utilisateurs')
+        .doc(userId)
+        .get();
     final senderData = senderDoc.data();
-    final senderName = "${senderData?['prenom'] ?? ''} ${senderData?['nom'] ?? 'Utilisateur'}".trim();
+    final senderName =
+        "${senderData?['prenom'] ?? ''} ${senderData?['nom'] ?? 'Utilisateur'}"
+            .trim();
     final senderPhone = senderData?['telephone'] ?? '';
 
     final receiverQuery = await FirebaseFirestore.instance
@@ -310,7 +326,7 @@ Error      : $e
         .where('telephone', isEqualTo: normalizedReceiverPhone)
         .limit(1)
         .get();
-    
+
     String receiverName = "Destinataire";
     if (receiverQuery.docs.isNotEmpty) {
       final rData = receiverQuery.docs.first.data();
@@ -320,7 +336,7 @@ Error      : $e
     await FirebaseFirestore.instance.collection('payment_requests').add({
       'fromId': userId,
       'senderName': senderName,
-      'senderPhone': senderPhone, 
+      'senderPhone': senderPhone,
       'toPhone': normalizedReceiverPhone,
       'receiverName': receiverName,
       'amount': amount,
@@ -331,7 +347,7 @@ Error      : $e
 
   Future<void> acceptPaymentRequest(Map<String, dynamic> request) async {
     await sendCreditsToUser(
-      receiverPhone: request['senderPhone'], 
+      receiverPhone: request['senderPhone'],
       amount: (request['amount'] as num).toDouble(),
     );
 
@@ -339,7 +355,7 @@ Error      : $e
         .collection('payment_requests')
         .doc(request['id'])
         .update({'status': 'accepted'});
-    
+
     notifyListeners();
   }
 
@@ -349,7 +365,7 @@ Error      : $e
           .collection('payment_requests')
           .doc(requestId)
           .update({'status': 'rejected'});
-      
+
       notifyListeners();
     } catch (e) {
       debugPrint("Erreur rejet: $e");
@@ -357,6 +373,8 @@ Error      : $e
   }
 
   Future<void> refreshAll(String userId) async {
+    _currentUidListening = null;
+    _lastListeningPhone = null;
     listenToWallet(userId);
   }
 }

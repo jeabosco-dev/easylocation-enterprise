@@ -53,6 +53,11 @@ class ConfigService extends ChangeNotifier {
   bool isReferralActive = false;
   bool isPartnerProgramActive = true;
 
+  // ✅ VARIABLES PALIERS DE PARRAINAGE (referral_milestones_config)
+  bool isReferralMilestonesActive = true;
+  int referralMilestoneSize = 10;
+  double referralMilestoneRewardUsd = 1.0;
+
   // ✅ VARIABLES FIDÉLISATION
   bool isLoyaltyActive = false;
   double locataireCashbackPercent = 5.0;
@@ -256,6 +261,17 @@ class ConfigService extends ChangeNotifier {
           0.0;
       isReferralActive = rc['is_active'] ?? false;
       isPartnerProgramActive = rc['is_partner_active'] ?? true;
+    }
+
+    // ✅ Lecture configuration des paliers de parrainage
+    if (data['referral_milestones_config'] != null) {
+      final rmc = Map<String, dynamic>.from(data['referral_milestones_config']);
+      isReferralMilestonesActive = rmc['is_active'] as bool? ?? true;
+      referralMilestoneSize =
+          (rmc['milestone_size'] as num?)?.toInt() ?? 10;
+      if (referralMilestoneSize <= 0) referralMilestoneSize = 10;
+      referralMilestoneRewardUsd =
+          (rmc['reward_usd'] as num?)?.toDouble() ?? 1.0;
     }
 
     if (data['loyalty_config'] != null) {

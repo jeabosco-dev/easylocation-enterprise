@@ -8,6 +8,33 @@ const getDb = () => admin.firestore();
 const getFieldValue = () => admin.firestore.FieldValue;
 const region = 'europe-west1';
 
+// --- UTILITAIRE DE LECTURE DE LA LIMITE PROMOS (settings/app_config) ---
+const getPromoLimitPercentage = async (db) => {
+    const fallback = 0.25;
+    try {
+        const doc = await db.collection('settings').doc('app_config').get();
+        if (!doc.exists) return fallback;
+        const data = doc.data() || {};
+
+        const raw =
+            data.wallet_limits?.promo_limit_percentage ??
+            data.wallet_limits?.promo_limit_percent ??
+            data.promo_limit_percentage ??
+            data.wallet_promo_limit_percent ??
+            data.promo_limit_percent;
+
+        if (raw === undefined || raw === null) return fallback;
+        const num = parseFloat(raw);
+        if (isNaN(num) || num < 0) return fallback;
+
+        // Accepte soit un ratio (0.25) soit un pourcentage (25 -> 0.25)
+        return num > 1 ? Math.min(1, num / 100) : Math.min(1, num);
+    } catch (e) {
+        console.warn('Lecture limite promos impossible, fallback 0.25:', e);
+        return fallback;
+    }
+};
+
 // --- UTILITAIRE DE CALCUL DE DÉBIT WALLET (Aligné sur CalculateurExpertise) ---
 exports.calculateWalletDeduction = (walletData, requestedAmount, configLimitPercentage = 0.25, serviceFees = 0) => {
     const balance = parseFloat(walletData.balance) || 0;
@@ -43,12 +70,12 @@ exports.calculateWalletDeduction = (walletData, requestedAmount, configLimitPerc
         restant -= (dBonus + dCashback + dCommission);
     }
 
-    return { 
+    return {
         dBalance,
-        dBonus, 
-        dCashback, 
-        dCommission, 
-        totalDebited: parseFloat(requestedAmount || 0) - restant 
+        dBonus,
+        dCashback,
+        dCommission,
+        totalDebited: parseFloat(requestedAmount || 0) - restant
     };
 };
 
@@ -56,23 +83,23 @@ exports.calculateWalletDeduction = (walletData, requestedAmount, configLimitPerc
 const checkWalletAccess = async (db, userId) => {
     const userDoc = await db.collection('utilisateurs').doc(userId).get();
     if (!userDoc.exists) throw new HttpsError('not-found', 'Utilisateur introuvable.');
-    
+
     const walletDoc = await db.collection('wallets').doc(userId).get();
     if (!walletDoc.exists) throw new HttpsError('not-found', 'Portefeuille inexistant.');
-    
+
     const walletData = walletDoc.data();
     if (walletData.status !== 'active') throw new HttpsError('permission-denied', 'Wallet suspendu.');
 
     const userData = userDoc.data();
     const roles = userData.roles || [];
-    
+
     const authorizedRoles = ['locataire', 'bailleur', 'super_admin', 'SUPER_ADMIN', 'operations', 'agent'];
     const isAuthorized = roles.some(r => authorizedRoles.includes(r));
 
     if (!isAuthorized) {
         throw new HttpsError('permission-denied', 'Votre compte n\'est pas habilité pour des transactions financières.');
     }
-    
+
     return { walletData, userData };
 };
 
@@ -84,7 +111,7 @@ exports.initiateHybridPayment = onCall({ region: region }, async (request) => {
 
     const { walletData: w } = await checkWalletAccess(db, userId);
     const { serviceId, serviceType, walletAmountRequested, totalAmountToPay, montantRemise, serviceFees, metadata } = request.data;
-    
+
     if (!serviceId) throw new HttpsError('invalid-argument', 'Le serviceId est manquant.');
 
     let amountTotal = parseFloat(totalAmountToPay || 0);
@@ -93,18 +120,21 @@ exports.initiateHybridPayment = onCall({ region: region }, async (request) => {
         if (!propertyDoc.exists) throw new HttpsError('not-found', 'Propriété introuvable.');
         amountTotal = parseFloat(propertyDoc.data().price || 0);
     }
-    
+
     const safeMontantRemise = parseFloat(montantRemise || 0);
-    
+
     // Récupération de la base exacte des frais de service (transmise depuis Flutter ou metadata)
     const baseServiceFees = parseFloat(serviceFees || metadata?.partLocataire || 0);
 
+    // Lecture dynamique de la limite promos configurée côté admin
+    const promoLimitPercentage = await getPromoLimitPercentage(db);
+
     // APPEL DU CALCULATEUR AVEC LA BASE DES FRAIS DE SERVICE POUR LE PLAFOND PROMOS
-    const deduction = exports.calculateWalletDeduction(w, parseFloat(walletAmountRequested || amountTotal), 0.25, baseServiceFees);
+    const deduction = exports.calculateWalletDeduction(w, parseFloat(walletAmountRequested || amountTotal), promoLimitPercentage, baseServiceFees);
 
     let reliquatPasserelle = amountTotal - deduction.totalDebited - safeMontantRemise;
     reliquatPasserelle = Math.max(0, Math.round(reliquatPasserelle * 100) / 100);
-    
+
     const hybridRef = `HYB-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
     const factureReference = metadata?.factureReference || metadata?.factureId || null;
 
@@ -118,7 +148,7 @@ exports.initiateHybridPayment = onCall({ region: region }, async (request) => {
         remiseLocataireUSD: parseFloat(metadata?.remiseLocataireUSD || 0),
         avanceBailleurUSD: parseFloat(metadata?.avanceBailleurUSD || 0),
         fromWallet: deduction.dBalance,
-        fromBonus: deduction.dBonus, 
+        fromBonus: deduction.dBonus,
         fromCashback: deduction.dCashback,
         fromCommission: deduction.dCommission,
         amountToPayGateway: reliquatPasserelle,
@@ -128,10 +158,10 @@ exports.initiateHybridPayment = onCall({ region: region }, async (request) => {
         createdAt: getFieldValue().serverTimestamp()
     });
 
-    return { 
-        status: reliquatPasserelle <= 0 ? "INTERNAL_PAYMENT_COMPLETED" : "REQUIRES_EXTERNAL_PAYMENT", 
-        amountToPayGateway: reliquatPasserelle, 
-        paymentReference: hybridRef 
+    return {
+        status: reliquatPasserelle <= 0 ? "INTERNAL_PAYMENT_COMPLETED" : "REQUIRES_EXTERNAL_PAYMENT",
+        amountToPayGateway: reliquatPasserelle,
+        paymentReference: hybridRef
     };
 });
 
@@ -211,30 +241,30 @@ exports.transferCredits = onCall({ region: region }, async (request) => {
 
         const walletData = senderSnap.data() || {};
         const deduction = exports.calculateWalletDeduction(walletData, transferAmount);
-        
+
         if (deduction.totalDebited < transferAmount) throw new HttpsError('failed-precondition', 'Solde insuffisant.');
 
-        transaction.update(senderWalletRef, { 
+        transaction.update(senderWalletRef, {
             balance: getFieldValue().increment(-deduction.dBalance),
             bonusBalance: getFieldValue().increment(-deduction.dBonus),
             cashback_balance: getFieldValue().increment(-deduction.dCashback),
             commission_balance: getFieldValue().increment(-deduction.dCommission),
-            lastUpdate: getFieldValue().serverTimestamp() 
+            last_update: getFieldValue().serverTimestamp()
         });
-        
-        transaction.set(receiverWalletRef, { 
+
+        transaction.set(receiverWalletRef, {
             balance: getFieldValue().increment(deduction.dBalance),
             bonusBalance: getFieldValue().increment(deduction.dBonus),
             cashback_balance: getFieldValue().increment(deduction.dCashback),
             commission_balance: getFieldValue().increment(deduction.dCommission),
-            lastUpdate: getFieldValue().serverTimestamp() 
+            last_update: getFieldValue().serverTimestamp()
         }, { merge: true });
 
         const participants = [senderUid, receiverUid];
 
         const txSenderRef = db.collection('transactions').doc();
         transaction.set(txSenderRef, {
-            walletId: senderUid, userId: senderUid, title: "Transfert P2P", amount: transferAmount, 
+            walletId: senderUid, userId: senderUid, title: "Transfert P2P", amount: transferAmount,
             isPositive: false, type: 'p2p_transfer', date: getFieldValue().serverTimestamp(),
             senderId: senderUid, senderName: senderName,
             receiverId: receiverUid, receiverName: receiverName,
@@ -243,7 +273,7 @@ exports.transferCredits = onCall({ region: region }, async (request) => {
 
         const txReceiverRef = db.collection('transactions').doc();
         transaction.set(txReceiverRef, {
-            walletId: receiverUid, userId: receiverUid, title: "Transfert P2P", amount: transferAmount, 
+            walletId: receiverUid, userId: receiverUid, title: "Transfert P2P", amount: transferAmount,
             isPositive: true, type: 'p2p_transfer', date: getFieldValue().serverTimestamp(),
             senderId: senderUid, senderName: senderName,
             receiverId: receiverUid, receiverName: receiverName,
@@ -263,13 +293,13 @@ exports.finalizeHybridTransaction = async (transactionId) => {
             const doc = await transaction.get(pendingRef);
             if (!doc.exists || doc.data().status !== 'awaiting_gateway') return false;
             const data = doc.data();
-            
+
             // --- GESTION DU RELIQUAT ET DU TÉMOIN DE SÉCURITÉ LORS D'UN RÉINVESTISSEMENT ---
             const walletRef = db.collection('wallets').doc(data.userId);
             const walletDoc = await transaction.get(walletRef);
             const currentWalletData = walletDoc.exists ? walletDoc.data() : {};
             const currentReliquat = parseFloat(currentWalletData.reliquatRemboursement || 0);
-            
+
             // Le reliquat diminue de la même valeur que la balance principale débitée (planché à 0)
             const nouveauReliquat = Math.max(0, currentReliquat - parseFloat(data.fromWallet || 0));
 
@@ -284,10 +314,10 @@ exports.finalizeHybridTransaction = async (transactionId) => {
                 bonusBalance: getFieldValue().increment(-data.fromBonus),
                 cashback_balance: getFieldValue().increment(-data.fromCashback),
                 commission_balance: getFieldValue().increment(-data.fromCommission),
-                lastUpdate: getFieldValue().serverTimestamp()
+                last_update: getFieldValue().serverTimestamp()
             });
             transaction.update(pendingRef, { status: "completed", completedAt: getFieldValue().serverTimestamp() });
-            
+
             if (data.factureReference) {
                 const factureRef = db.collection('factures').doc(data.factureReference);
                 transaction.update(factureRef, {
@@ -297,27 +327,27 @@ exports.finalizeHybridTransaction = async (transactionId) => {
                     fromCommission: data.fromCommission || 0
                 });
             }
-            
+
             const txRef = db.collection('transactions').doc();
             transaction.set(txRef, {
-                walletId: data.userId, 
-                userId: data.userId, 
+                walletId: data.userId,
+                userId: data.userId,
                 participants: [data.userId],
                 title: data.isHybrid ? "Achat Hybride" : "Achat Externe",
                 amount: data.amountToPayGateway ?? data.amountTotal,
                 amountGateway: data.amountToPayGateway,
                 amountWallet: (data.fromWallet || 0) + (data.fromBonus || 0) + (data.fromCashback || 0) + (data.fromCommission || 0),
                 amountTotal: data.amountTotal,
-                isPositive: false, 
+                isPositive: false,
                 type: data.isHybrid ? "ACHAT_HYBRIDE" : "ACHAT_EXTERNE",
-                serviceId: data.serviceId, 
+                serviceId: data.serviceId,
                 date: getFieldValue().serverTimestamp()
             });
 
             if (data.serviceType && data.serviceType.toUpperCase().includes('VIP')) {
                 const expiryDate = new Date();
                 expiryDate.setDate(expiryDate.getDate() + 30);
-                transaction.update(db.collection('utilisateurs').doc(data.userId), { 
+                transaction.update(db.collection('utilisateurs').doc(data.userId), {
                     "statusVIP": "active",
                     "dateExpirationVIP": admin.firestore.Timestamp.fromDate(expiryDate)
                 });
@@ -333,24 +363,24 @@ exports.annulerReservationEtRembourser = onCall({ region: region }, async (reque
     if (!transactionId) {
         throw new HttpsError('invalid-argument', 'transactionId manquant.');
     }
-    
+
     const db = getDb();
     const factureRef = db.collection('factures').doc(transactionId);
-    
+
     return await db.runTransaction(async (t) => {
         const factureSnap = await t.get(factureRef);
         if (!factureSnap.exists) throw new HttpsError('not-found', 'Facture non trouvée.');
-        
+
         const facture = factureSnap.data();
-        
+
         if (facture.remboursementEffectue === true) {
             throw new HttpsError(
                 "failed-precondition",
                 "Déjà remboursé."
             );
         }
-        
-        const userId = facture.clientId; 
+
+        const userId = facture.clientId;
 
         let fromWallet = parseFloat(facture.fromWallet || 0);
         let fromBonus = parseFloat(facture.fromBonus || 0);
@@ -385,7 +415,7 @@ exports.annulerReservationEtRembourser = onCall({ region: region }, async (reque
             bonusBalance: getFieldValue().increment(fromBonus),
             cashback_balance: getFieldValue().increment(fromCashback),
             commission_balance: getFieldValue().increment(fromCommission),
-            lastUpdate: getFieldValue().serverTimestamp()
+            last_update: getFieldValue().serverTimestamp()
         });
 
         t.update(factureRef, {
@@ -398,16 +428,16 @@ exports.annulerReservationEtRembourser = onCall({ region: region }, async (reque
         if (!pendingSnap.empty) {
             t.update(pendingSnap.docs[0].ref, { status: "refunded" });
         }
-        
+
         const txRef = db.collection('transactions').doc();
         t.set(txRef, {
-            walletId: userId, 
-            userId: userId, 
+            walletId: userId,
+            userId: userId,
             participants: [userId],
-            title: "Remboursement Annulation", 
+            title: "Remboursement Annulation",
             amount: totalRemboursement,
-            isPositive: true, 
-            type: "remboursement", 
+            isPositive: true,
+            type: "remboursement",
             remboursement: true,
             date: getFieldValue().serverTimestamp()
         });
@@ -420,7 +450,7 @@ exports.annulerReservationEtRembourser = onCall({ region: region }, async (reque
 exports.sendCreditsFromPartner = onCall({ region: region }, async (request) => {
     const db = getDb();
     if (!request.auth) throw new HttpsError('unauthenticated', 'Connectez-vous.');
-    
+
     const { partnerId, receiverPhone, amount } = request.data;
     const transferAmount = parseFloat(amount);
 
@@ -438,10 +468,10 @@ exports.sendCreditsFromPartner = onCall({ region: region }, async (request) => {
 
         const receiverUid = indexSnap.data().uid;
         const receiverWalletRef = db.collection('wallets').doc(receiverUid);
-        
+
         transaction.update(receiverWalletRef, {
             balance: getFieldValue().increment(transferAmount),
-            lastUpdate: getFieldValue().serverTimestamp()
+            last_update: getFieldValue().serverTimestamp()
         });
 
         const txRef = db.collection('transactions').doc();
